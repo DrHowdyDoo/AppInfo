@@ -41,6 +41,7 @@ public class FilterBottomSheet extends BottomSheetDialogFragment implements View
             binding.btnFilterSystemApps.setOnClickListener(this);
             binding.btnFilterNonSystemApps.setOnClickListener(this);
             binding.btnFilterNonPlaystoreApps.setOnClickListener(this);
+            binding.btnFilterArchivedApps.setOnClickListener(this);
             return binding.getRoot();
         } else {
             BottomSheetFilterApkBinding binding = BottomSheetFilterApkBinding.inflate(inflater, container, false);
@@ -66,6 +67,9 @@ public class FilterBottomSheet extends BottomSheetDialogFragment implements View
             }
             else if (id == R.id.btnFilterNonPlaystoreApps) {
                 appFragment.filter(Constants.FILTER_NON_PLAYSTORE_APPS);
+            }
+            else if (id == R.id.btnFilterArchivedApps) {
+                appFragment.filter(Constants.FILTER_ARCHIVED_APPS);
             }
         } else {
             ApkFragment apkFragment = (ApkFragment) fragment;

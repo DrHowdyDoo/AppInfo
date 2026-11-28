@@ -30,6 +30,7 @@ public class Constants {
 
     public static final int FILTER_INSTALLED_APKS = 12;
     public static final int FILTER_NOT_INSTALLED_APKS = 13;
+    public static final int FILTER_ARCHIVED_APPS = 15;
 
     public static final long LAST_USED_TIME_NOT_AVAILABLE = Long.MAX_VALUE;
     public static final long LAST_UPDATED_TIME_NOT_AVAILABLE = Long.MAX_VALUE;

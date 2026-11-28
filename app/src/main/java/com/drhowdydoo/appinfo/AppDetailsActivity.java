@@ -3,9 +3,11 @@ package com.drhowdydoo.appinfo;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,9 +15,12 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -28,7 +33,6 @@ import com.drhowdydoo.appinfo.model.BundleInfo;
 import com.drhowdydoo.appinfo.model.LRUCache;
 import com.drhowdydoo.appinfo.model.StringCount;
 import com.drhowdydoo.appinfo.util.AppDetailsManager;
-import com.drhowdydoo.appinfo.util.AppInfoManager;
 import com.drhowdydoo.appinfo.util.Constants;
 import com.drhowdydoo.appinfo.util.Utilities;
 import com.google.android.material.appbar.CollapsingToolbarLayout;
@@ -37,60 +41,85 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import io.reactivex.rxjava3.core.Observable;
-import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
-@SuppressWarnings({"FieldCanBeLocal", "FieldMayBeFinal"})
 public class AppDetailsActivity extends AppCompatActivity {
 
-    private static String TAG = "AppDetailsActivity";
+    private static final String TAG = "AppDetailsActivity";
+    private static final String LOADING_PLACEHOLDER = "loading • • • • •";
+
+    private static final int IDX_HEADER = 0;
+    private static final int IDX_PERMISSIONS = 1;
+    private static final int IDX_ACTIVITIES = 2;
+    private static final int IDX_FONTS = 3;
+    private static final int IDX_RECEIVERS = 4;
+    private static final int IDX_SERVICES = 5;
+    private static final int IDX_PROVIDERS = 6;
+    private static final int IDX_FEATURES = 7;
+    private static final int IDX_SIGNATURES = 12;
+    private static final int IDX_FINGERPRINTS = 13;
+
+    private final List<Object> appDetails = new ArrayList<>();
+    private final CompositeDisposable disposables = new CompositeDisposable();
+
     private ActivityAppDetailsBinding binding;
     private AppDetailsManager appDetailsManager;
-    private boolean isApk = false;
-    private String apkAbsolutePath = "";
-    private List<Object> appDetails = new ArrayList<>();
     private AppDetailsListAdapter adapter;
-    private boolean isSplitApp;
-    private String appName;
-    private boolean isInstalled;
-    private boolean permissionAskedForFirstTime = true;
     private LRUCache lruCache;
 
-    @SuppressLint({"CheckResult", "SetTextI18n"})
+    private boolean isApk = false;
+    private String apkAbsolutePath = "";
+    private boolean isSplitApp = false;
+    private String appName = "";
+    private boolean isInstalled = true;
+    private boolean permissionAskedForFirstTime = true;
+
+    @SuppressLint("SetTextI18n")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        long startTime = System.currentTimeMillis();
         super.onCreate(savedInstanceState);
         DynamicColors.applyToActivityIfAvailable(this);
         binding = ActivityAppDetailsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
         Intent intent = getIntent();
-        appName = intent.getStringExtra("appName");
+        String extraAppName = intent.getStringExtra("appName");
+        appName = extraAppName != null ? extraAppName : "";
         binding.materialToolBar.setTitle(appName);
+
         String appVersion = intent.getStringExtra("appVersion");
-        if (appVersion != null && !appVersion.isBlank())
+        if (appVersion != null && !appVersion.trim().isEmpty()) {
             binding.tvVersion.setText("v" + appVersion);
+        }
+
         isSplitApp = intent.getBooleanExtra("isSplitApp", false);
         binding.imgSplitIndicator.setVisibility(isSplitApp ? View.VISIBLE : View.GONE);
+
         isApk = intent.getBooleanExtra("isApk", false);
-        apkAbsolutePath = intent.getStringExtra("apkAbsolutePath");
+        String extraApkPath = intent.getStringExtra("apkAbsolutePath");
+        apkAbsolutePath = extraApkPath != null ? extraApkPath : "";
         isInstalled = intent.getBooleanExtra("isInstalled", true);
+
         String packageName = intent.getStringExtra("packageName");
         String identifier = (isApk && !isInstalled) ? apkAbsolutePath : packageName;
         lruCache = LRUCache.getInstance();
 
-        //Initial conditional setups
         handleToolbarContentAlignment();
 
         ActivityResultLauncher<Intent> activityResultLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
                     if (result.getResultCode() == Activity.RESULT_OK) {
-                        setResult(Constants.RESULT_CODE_UNINSTALL, new Intent().putExtra("appUninstalled", packageName));
+                        setResult(
+                                Constants.RESULT_CODE_UNINSTALL,
+                                new Intent().putExtra("appUninstalled", packageName)
+                        );
                         finish();
                     }
                 });
@@ -100,210 +129,288 @@ public class AppDetailsActivity extends AppCompatActivity {
         binding.recyclerView.setItemAnimator(null);
         binding.recyclerView.setHasFixedSize(true);
         binding.recyclerView.setAdapter(adapter);
-        System.out.println("Before Observable : " + (System.currentTimeMillis() - startTime) + "ms");
-        Observable.just(getPackageInfo(identifier))
-                .subscribeOn(Schedulers.io())
-                .subscribe(packageInfo -> {
-                    packageInfo.ifPresent(value -> {
-                        appDetailsManager = new AppDetailsManager(this, value);
-                        adapter.addApkDetails(appName, value.applicationInfo.publicSourceDir, isInstalled, isApk, isSplitApp, apkAbsolutePath);
-                        adapter.setPackageInfo(value);
-                        init(value);
-                    });
-                    if (!packageInfo.isPresent()) {
-                        binding.recyclerView.setVisibility(View.GONE);
-                        binding.tvPackageNotFound.setVisibility(View.VISIBLE);
-                        binding.appBar.setVisibility(View.GONE);
-                        if (appName.toLowerCase().startsWith("split")) {
-                            binding.tvPackageNotFound.setText("Split Config APK\nContains device-specific resources/configs\nNot a complete APK");
-                            binding.tvPackageNotFound.setCompoundDrawablesWithIntrinsicBounds(0, R.drawable.ic_split_config_apk, 0, 0);
-                            binding.tvPackageNotFound.setCompoundDrawableTintList(null);
-                        }
-                    }
 
-                });
-        System.out.println("Activity startup : " + (System.currentTimeMillis() - startTime) + "ms");
-
+        disposables.add(
+                Single.fromCallable(() -> getPackageInfo(identifier))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                packageInfoOpt -> {
+                                    if (packageInfoOpt.isPresent()) {
+                                        PackageInfo value = packageInfoOpt.get();
+                                        appDetailsManager = new AppDetailsManager(this, value);
+                                        String publicSourceDir = value.applicationInfo != null
+                                                ? value.applicationInfo.publicSourceDir
+                                                : apkAbsolutePath;
+                                        adapter.addApkDetails(
+                                                appName, publicSourceDir, isInstalled, isApk, isSplitApp, apkAbsolutePath
+                                        );
+                                        adapter.setPackageInfo(value);
+                                        init(value);
+                                    } else {
+                                        showPackageNotFoundState();
+                                    }
+                                },
+                                error -> {
+                                    Log.e(TAG, "Failed to load package info", error);
+                                    showPackageNotFoundState();
+                                }
+                        )
+        );
     }
 
+    @Override
+    protected void onDestroy() {
+        disposables.clear();
+        if (adapter != null) {
+            adapter.clearDisposables();
+        }
+        super.onDestroy();
+    }
 
-    private Optional<PackageInfo> getPackageInfo(String identifier) {
+    @SuppressLint("SetTextI18n")
+    private void showPackageNotFoundState() {
+        binding.recyclerView.setVisibility(View.GONE);
+        binding.tvPackageNotFound.setVisibility(View.VISIBLE);
+        binding.appBar.setVisibility(View.GONE);
+        if (appName.toLowerCase(Locale.ROOT).startsWith("split")) {
+            binding.tvPackageNotFound.setText(
+                    "Split Config APK\nContains device-specific resources/configs\nNot a complete APK"
+            );
+            binding.tvPackageNotFound.setCompoundDrawablesWithIntrinsicBounds(
+                    0, R.drawable.ic_split_config_apk, 0, 0
+            );
+            binding.tvPackageNotFound.setCompoundDrawableTintList(null);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private Optional<PackageInfo> getPackageInfo(@Nullable String identifier) {
+        if (identifier == null || identifier.trim().isEmpty()) {
+            return Optional.empty();
+        }
+
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                Constants.packageManagerFlags |= PackageManager.GET_SIGNING_CERTIFICATES;
-            Log.d(TAG, "getPackageInfo: " + appName + " " + apkAbsolutePath);
-            if (Constants.apkBundleExtensions.contains(Utilities.getExtension(appName))) {
-                BundleInfo info = lruCache.get(apkAbsolutePath);
-                if (info != null) return Optional.ofNullable(info.getPackageInfo());
-                return Optional.ofNullable(Utilities.getBundleApkPackageInfo(this, getPackageManager(), apkAbsolutePath));
+            int flags = Constants.packageManagerFlags;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                flags |= PackageManager.GET_SIGNING_CERTIFICATES;
             }
-            if (isApk && !isInstalled) {
-                return Optional.ofNullable(getPackageManager().getPackageArchiveInfo(identifier, Constants.packageManagerFlags));
+
+            PackageInfo info;
+            if (!appName.isEmpty() && Constants.apkBundleExtensions.contains(Utilities.getExtension(appName))) {
+                BundleInfo bundleInfo = !apkAbsolutePath.isEmpty() ? lruCache.get(apkAbsolutePath) : null;
+                info = (bundleInfo != null)
+                        ? bundleInfo.getPackageInfo()
+                        : Utilities.getBundleApkPackageInfo(this, getPackageManager(), apkAbsolutePath);
+            } else if (isApk && !isInstalled) {
+                info = getPackageManager().getPackageArchiveInfo(identifier, flags);
+            } else {
+                info = getPackageManager().getPackageInfo(identifier, flags);
             }
-            return Optional.ofNullable(getPackageManager().getPackageInfo(identifier, Constants.packageManagerFlags));
+
+            // getPackageArchiveInfo leaves sourceDir/publicSourceDir null for uninstalled APKs
+            if (info != null && info.applicationInfo != null && !apkAbsolutePath.isEmpty()) {
+                if (info.applicationInfo.sourceDir == null) {
+                    info.applicationInfo.sourceDir = apkAbsolutePath;
+                }
+                if (info.applicationInfo.publicSourceDir == null) {
+                    info.applicationInfo.publicSourceDir = apkAbsolutePath;
+                }
+            }
+
+            return Optional.ofNullable(info);
         } catch (PackageManager.NameNotFoundException e) {
             return Optional.empty();
         }
     }
 
-    @SuppressLint({"CheckResult", "SetTextI18n", "NotifyDataSetChanged"})
-    @SuppressWarnings("CheckResult")
-    private void init(PackageInfo packageInfo) {
+    @SuppressLint("NotifyDataSetChanged")
+    private void init(@NonNull PackageInfo packageInfo) {
+        String backupAgent = packageInfo.applicationInfo != null
+                ? packageInfo.applicationInfo.backupAgentName
+                : null;
+        String fontSourcePath = (packageInfo.applicationInfo != null
+                && packageInfo.applicationInfo.publicSourceDir != null)
+                ? packageInfo.applicationInfo.publicSourceDir
+                : apkAbsolutePath;
 
+        appDetails.clear();
+        appDetails.add(new AppMetadata()); // IDX_HEADER (0)
+        appDetails.add(new AppDetailItem(R.drawable.outline_shield_24, "Permissions", LOADING_PLACEHOLDER)); // 1
+        appDetails.add(new AppDetailItem(R.drawable.outline_touch_app_24, "Activities", LOADING_PLACEHOLDER)); // 2
+        appDetails.add(new AppDetailItem(R.drawable.round_fonts_24, "Fonts", "", true)); // 3
+        appDetails.add(new AppDetailItem(R.drawable.round_cell_tower_24, "Broadcast receivers", LOADING_PLACEHOLDER)); // 4
+        appDetails.add(new AppDetailItem(R.drawable.round__services_24, "Services", LOADING_PLACEHOLDER)); // 5
+        appDetails.add(new AppDetailItem(R.drawable.outline_extension_24, "Providers", LOADING_PLACEHOLDER)); // 6
+        appDetails.add(new AppDetailItem(R.drawable.outline_stars_24, "Features", LOADING_PLACEHOLDER)); // 7
+        appDetails.add(new AppDetailItem(R.drawable.outline_backup_24, "Backup agent name",
+                backupAgent != null ? backupAgent : "NOT SPECIFIED")); // 8
+        appDetails.add(new AppDetailItem(R.drawable.outline_folder_24, "Data dir path",
+                appDetailsManager.getDataDirPath())); // 9
+        appDetails.add(new AppDetailItem(R.drawable.outline_source_24, "Source dir path",
+                appDetailsManager.getSourceDirPath(apkAbsolutePath))); // 10
+        appDetails.add(new AppDetailItem(R.drawable.outline_folder_shared_24, "Native library path",
+                appDetailsManager.getNativeLibraryPath())); // 11
+        appDetails.add(new AppDetailItem(R.drawable.outline_vpn_key_24, "Signature", LOADING_PLACEHOLDER)); // 12
+        appDetails.add(new AppDetailItem(R.drawable.round_fingerprint_24, "Certificate fingerprints", LOADING_PLACEHOLDER)); // 13
+        adapter.notifyDataSetChanged();
 
-        Disposable iconDisposable = Observable.just(appDetailsManager.getIcon(apkAbsolutePath))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(icon -> binding.imgIcon.setImageDrawable(icon));
+        // 1. App Icon
+        disposables.add(
+                Single.fromCallable(() -> Optional.ofNullable(appDetailsManager.getIcon(apkAbsolutePath)))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                iconOpt -> iconOpt.ifPresent(binding.imgIcon::setImageDrawable),
+                                error -> Log.e(TAG, "Failed to load app icon", error)
+                        )
+        );
 
-        appDetails.add(new AppMetadata());
+        // 2. Header Metadata (single IO task avoids 9x scheduling overhead & shares cached Resources)
+        disposables.add(
+                Single.fromCallable(() -> buildMetadata(packageInfo))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                appMetadata -> {
+                                    appDetails.set(IDX_HEADER, appMetadata);
+                                    adapter.notifyItemChanged(IDX_HEADER);
+                                },
+                                error -> Log.e(TAG, "Failed to load metadata", error)
+                        )
+        );
 
-        Observable.zip(Observable.just(appDetailsManager.getCategory()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getMinSdk()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getTargetSdk()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getInstallSource()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getInstalledDate()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getUpdatedDate()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getMainClass()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getTheme()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getColors()).subscribeOn(Schedulers.io()),
-                        (category, minSdk, targetSdk, installSource,
-                         installDt, updatedDt, mainClass, theme, color) -> {
-
-                            String primaryColor = "#" + Integer.toHexString(color.getColorPrimary());
-                            String secondaryColor = "#" + Integer.toHexString(color.getColorSecondary());
-                            String colors = "NOT FOUND 😅";
-                            if (primaryColor.equalsIgnoreCase("#ffffffff") && secondaryColor.equalsIgnoreCase("#ffffffff")) {
-                                colors = "NOT FOUND 😅";
-                            } else {
-                                colors = primaryColor + "\n" + secondaryColor;
-                            }
-                            return new AppMetadata(category, minSdk, targetSdk, installDt, updatedDt,
-                                    installSource, packageInfo.packageName, mainClass, theme, colors);
-                        }
-                ).subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(appMetadata -> {
-                    //Grid Data Set
-                    appDetails.set(0, appMetadata);
-                    adapter.notifyItemChanged(0);
-                });
-
-        String backupAgent = packageInfo.applicationInfo.backupAgentName;
-        appDetails.add(new AppDetailItem(R.drawable.outline_shield_24, "Permissions", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.outline_touch_app_24, "Activities", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.round_fonts_24, "Fonts", ""));
-        appDetails.add(new AppDetailItem(R.drawable.round_cell_tower_24, "Broadcast receivers", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.round__services_24, "Services", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.outline_extension_24, "Providers", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.outline_stars_24, "Features", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.outline_backup_24, "Backup agent name", backupAgent != null ? backupAgent : "NOT SPECIFIED"));
-        appDetails.add(new AppDetailItem(R.drawable.outline_folder_24, "Data dir path", appDetailsManager.getDataDirPath()));
-        appDetails.add(new AppDetailItem(R.drawable.outline_source_24, "Source dir path", appDetailsManager.getSourceDirPath(apkAbsolutePath)));
-        appDetails.add(new AppDetailItem(R.drawable.outline_folder_shared_24, "Native library path", appDetailsManager.getNativeLibraryPath()));
-        appDetails.add(new AppDetailItem(R.drawable.outline_vpn_key_24, "Signature", "loading • • • • •"));
-        appDetails.add(new AppDetailItem(R.drawable.round_fingerprint_24, "Certificate fingerprints", "loading • • • • •"));
-        runOnUiThread(() -> adapter.notifyDataSetChanged());
-
-
-        Observable.just(appDetailsManager.getPermissions())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(permissions -> {
-                    getAppDetail(appDetails.get(1)).setValue(permissions);
-                    adapter.notifyItemChanged(1);
-                });
-
-        Observable.just(appDetailsManager.getActivities())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(activities -> {
-                    getAppDetail(appDetails.get(2)).setValue(activities);
-                    adapter.notifyItemChanged(2);
-                });
-
-        Observable.just(appDetailsManager.findFontFiles(packageInfo.applicationInfo.publicSourceDir))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(font -> {
-                    getAppDetail(appDetails.get(3)).setValue(font);
-                    adapter.notifyItemChanged(3);
-                });
-
-        Observable.just(appDetailsManager.getBroadcastReceivers())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(receivers -> {
-                    getAppDetail(appDetails.get(4)).setValue(receivers);
-                    adapter.notifyItemChanged(4);
-                });
-
-        Observable.just(appDetailsManager.getServices())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(services -> {
-                    getAppDetail(appDetails.get(5)).setValue(services);
-                    adapter.notifyItemChanged(5);
-                });
-
-        Observable.just(appDetailsManager.getProviders())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(providers -> {
-                    getAppDetail(appDetails.get(6)).setValue(providers);
-                    adapter.notifyItemChanged(6);
-                });
-
-
-        Observable.zip(Observable.just(appDetailsManager.getFeatures()).subscribeOn(Schedulers.io()),
-                        Observable.just(appDetailsManager.getSignatures()).subscribeOn(Schedulers.io()),
-                        (features, signatureMap) -> {
-                            getAppDetail(appDetails.get(7)).setValue(features);
-                            signatureMap.ifPresent(signatures -> {
-                                getAppDetail(appDetails.get(12)).setValue(new StringCount(signatures.get("certificates")));
-                                getAppDetail(appDetails.get(13)).setValue(new StringCount(signatures.get("signing_keys")));
-                            });
-                            return appDetails;
+        // 3. In-memory PackageInfo component lists (fast background task)
+        disposables.add(
+                Single.fromCallable(() -> new StringCount[]{
+                                appDetailsManager.getPermissions(),
+                                appDetailsManager.getActivities(),
+                                appDetailsManager.getBroadcastReceivers(),
+                                appDetailsManager.getServices(),
+                                appDetailsManager.getProviders(),
+                                appDetailsManager.getFeatures()
                         })
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(appDetailItemList -> {
-                    adapter.notifyItemChanged(7);
-                    adapter.notifyItemRangeChanged(12, 2);
-                });
+                        .subscribeOn(Schedulers.computation())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                results -> {
+                                    updateDetailItem(IDX_PERMISSIONS, results[0]);
+                                    updateDetailItem(IDX_ACTIVITIES, results[1]);
+                                    updateDetailItem(IDX_RECEIVERS, results[2]);
+                                    updateDetailItem(IDX_SERVICES, results[3]);
+                                    updateDetailItem(IDX_PROVIDERS, results[4]);
+                                    updateDetailItem(IDX_FEATURES, results[5]);
+                                },
+                                error -> Log.e(TAG, "Failed to load components", error)
+                        )
+        );
 
+        // 4. Font file scan (disk IO via ZipFile)
+        disposables.add(
+                Single.fromCallable(() -> appDetailsManager.findFontFiles(fontSourcePath))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                fonts -> updateDetailItem(IDX_FONTS, fonts),
+                                error -> {
+                                    Log.e(TAG, "Failed to scan fonts", error);
+                                    updateDetailItem(IDX_FONTS, new StringCount("NOT FOUND", 0));
+                                }
+                        )
+        );
+
+        // 5. Signatures & Certificates (crypto + X.509 parsing)
+        disposables.add(
+                Single.fromCallable(appDetailsManager::getSignatures)
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                signatureOpt -> {
+                                    String certs = signatureOpt
+                                            .map(AppDetailsManager.SignatureInfo::getCertificates)
+                                            .orElse("NOT FOUND");
+                                    String keys = signatureOpt
+                                            .map(AppDetailsManager.SignatureInfo::getSigningKeys)
+                                            .orElse("NOT FOUND");
+                                    getAppDetail(IDX_SIGNATURES).setValue(new StringCount(certs));
+                                    getAppDetail(IDX_FINGERPRINTS).setValue(new StringCount(keys));
+                                    adapter.notifyItemRangeChanged(IDX_SIGNATURES, 2);
+                                },
+                                error -> {
+                                    Log.e(TAG, "Failed to load signatures", error);
+                                    getAppDetail(IDX_SIGNATURES).setValue(new StringCount("NOT FOUND"));
+                                    getAppDetail(IDX_FINGERPRINTS).setValue(new StringCount("NOT FOUND"));
+                                    adapter.notifyItemRangeChanged(IDX_SIGNATURES, 2);
+                                }
+                        )
+        );
     }
 
+    @NonNull
+    private AppMetadata buildMetadata(@NonNull PackageInfo packageInfo) {
+        String category = appDetailsManager.getCategory();
+        String minSdk = appDetailsManager.getMinSdk();
+        String targetSdk = appDetailsManager.getTargetSdk();
+        String installSource = appDetailsManager.getInstallSource();
+        String installDt = appDetailsManager.getInstalledDate();
+        String updatedDt = appDetailsManager.getUpdatedDate();
+        String mainClass = appDetailsManager.getMainClass();
+        String theme = appDetailsManager.getTheme();
+        com.drhowdydoo.appinfo.model.Color color = appDetailsManager.getColors();
+
+        int primary = color.getColorPrimary();
+        int secondary = color.getColorSecondary();
+        String colors;
+        if ((primary == 0 && secondary == 0)
+                || (primary == Color.WHITE && secondary == Color.WHITE)) {
+            colors = "NOT FOUND 😅";
+        } else {
+            colors = String.format(Locale.ROOT, "#%08x\n#%08x", primary, secondary);
+        }
+
+        return new AppMetadata(
+                category, minSdk, targetSdk, installDt, updatedDt,
+                installSource, packageInfo.packageName, mainClass, theme, colors
+        );
+    }
+
+    private void updateDetailItem(int index, @NonNull StringCount value) {
+        if (index < 0 || index >= appDetails.size()) return;
+        getAppDetail(index).setValue(value);
+        adapter.notifyItemChanged(index);
+    }
 
     public boolean checkStoragePermission() {
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
-                ActivityCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                && ActivityCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
             return true;
+        }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
             return true;
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-
-            if (!shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE) && !permissionAskedForFirstTime) {
+            if (!shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    && !permissionAskedForFirstTime) {
                 new MaterialAlertDialogBuilder(this)
                         .setIcon(R.drawable.baseline_gpp_maybe_24)
                         .setTitle("Permission required   😅")
                         .setMessage("Storage access required to perform this action\nTo grant storage permission, please follow these steps:\n" +
                                 "1. Press 'Allow' to navigate to the app's settings page\n" +
-                                "2. In the settings, navigate to the 'Permissions tab.\n" +
+                                "2. In the settings, navigate to the 'Permissions' tab.\n" +
                                 "3. Look for the 'Storage' permission and ensure it is enabled.\n")
-                        .setPositiveButton("Allow", (dialog, which) -> {
-                            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                            intent.setData(Uri.parse("package:" + "com.drhowdydoo.appinfo"));
-                            startActivity(intent);
-                        })
+                        .setPositiveButton("Allow", (dialog, which) -> openSystemInfo(getPackageName()))
                         .setNegativeButton("Deny", (dialog, which) -> dialog.dismiss())
                         .show();
             } else {
                 permissionAskedForFirstTime = false;
-                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 0);
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                        0
+                );
             }
             return false;
         }
@@ -316,45 +423,58 @@ public class AppDetailsActivity extends AppCompatActivity {
                         "Press 'Allow' to navigate to the ALL FILES ACCESS page for this app\n" +
                         "Then look for the 'Allow access to manage all files' permission and ensure it is enabled.\n")
                 .setPositiveButton("Allow", (dialog, which) -> {
-                    Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + "com.drhowdydoo.appinfo"));
-                    startActivity(intent);
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    try {
+                        startActivity(intent);
+                    } catch (ActivityNotFoundException e) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
                 })
                 .setNegativeButton("Deny", (dialog, which) -> dialog.dismiss())
                 .show();
         return false;
     }
 
-
     private void handleToolbarContentAlignment() {
         binding.tvVersion.post(() -> {
             if (binding.tvVersion.getLineCount() > 1) {
-                System.out.println("handleToolbarContentAlignment()");
                 binding.collapsingToolBar.setExpandedTitleMarginBottom(Utilities.dpToPx(this, 58));
-                CollapsingToolbarLayout.LayoutParams layoutParams = (CollapsingToolbarLayout.LayoutParams) binding.tvVersion.getLayoutParams();
+                CollapsingToolbarLayout.LayoutParams layoutParams =
+                        (CollapsingToolbarLayout.LayoutParams) binding.tvVersion.getLayoutParams();
                 layoutParams.bottomMargin = Utilities.dpToPx(this, 10);
                 binding.tvVersion.setLayoutParams(layoutParams);
             }
         });
-
     }
 
     public void openSystemInfo(String packageName) {
         Intent systemInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
         systemInfo.setData(Uri.parse("package:" + packageName));
-        startActivity(systemInfo);
+        try {
+            startActivity(systemInfo);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Unable to open system info", Toast.LENGTH_SHORT).show();
+        }
     }
 
     public void openInPlayStore(String packageName) {
-        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + packageName)));
+        Intent intent = new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=" + packageName)
+        );
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app available to open Play Store link", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private AppDetailItem getAppDetail(Object obj) {
-        return (AppDetailItem) obj;
+    private AppDetailItem getAppDetail(int index) {
+        return (AppDetailItem) appDetails.get(index);
     }
 
     public void hideProgressBar(boolean hide) {
         binding.progressBar.setVisibility(hide ? View.GONE : View.VISIBLE);
     }
-
 }

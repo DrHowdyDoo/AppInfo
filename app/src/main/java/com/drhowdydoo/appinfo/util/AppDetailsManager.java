@@ -2,13 +2,10 @@ package com.drhowdydoo.appinfo.util;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ProviderInfo;
-import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
@@ -20,353 +17,560 @@ import android.os.Environment;
 import android.util.Base64;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.drhowdydoo.appinfo.model.BundleInfo;
 import com.drhowdydoo.appinfo.model.LRUCache;
 import com.drhowdydoo.appinfo.model.StringCount;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.text.DateFormat;
+import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 public class AppDetailsManager {
 
-    private final Context context;
-    private final PackageInfo packageInfo;
-    private LRUCache lruCache;
+    private static final String TAG = "AppDetailsManager";
+    private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
+    private static final int COPY_BUFFER_SIZE = 8192;
 
-    public AppDetailsManager(Context context, PackageInfo packageInfo) {
-        this.context = context;
+    private final Context appContext;
+    private final PackageManager packageManager;
+    private final PackageInfo packageInfo;
+    private final LRUCache lruCache;
+
+    @Nullable
+    private Resources cachedAppResources;
+    private boolean appResourcesLoaded = false;
+
+    public AppDetailsManager(@NonNull Context context, @NonNull PackageInfo packageInfo) {
+        this.appContext = context.getApplicationContext();
+        this.packageManager = this.appContext.getPackageManager();
         this.packageInfo = packageInfo;
-        lruCache = LRUCache.getInstance();
+        this.lruCache = LRUCache.getInstance();
     }
 
-    public static String extractFonts(String apkFilePath, String appName) {
-        File destinationRootFolder = new File(Environment.getExternalStorageDirectory().getAbsolutePath(), "AppInfo");
-        File destinationAppFolder = new File(destinationRootFolder, appName + "/fonts");
-        boolean created = destinationAppFolder.mkdirs();
-        try (ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(apkFilePath))) {
-            ZipEntry entry;
-            while ((entry = zipInputStream.getNextEntry()) != null) {
-                String entryName = entry.getName();
-                if (entryName.toLowerCase().endsWith(".ttf") || entryName.toLowerCase().endsWith(".otf")) {
-                    String fontName = entryName.substring(entryName.lastIndexOf("/") + 1);
-                    Utilities.extractFile(zipInputStream, destinationAppFolder.getPath() + File.separator + fontName);
-                }
-                zipInputStream.closeEntry();
-            }
-        } catch (IOException | NullPointerException e) {
-            e.printStackTrace();
+    @NonNull
+    public static String extractFonts(@Nullable String apkFilePath, @Nullable String appName) {
+        if (apkFilePath == null || apkFilePath.trim().isEmpty()) {
             return "";
         }
-        return destinationAppFolder.getPath();
+
+        String safeAppName = sanitizeFileName(appName != null ? appName : "UnknownApp");
+        File destinationRootFolder = new File(Environment.getExternalStorageDirectory(), "AppInfo");
+        File destinationAppFolder = new File(destinationRootFolder, safeAppName + File.separator + "fonts");
+
+        if (!destinationAppFolder.exists() && !destinationAppFolder.mkdirs()) {
+            Log.w(TAG, "Failed to create destination folder: " + destinationAppFolder.getPath());
+            return "";
+        }
+
+        int extractedCount = 0;
+        try (ZipFile zipFile = new ZipFile(apkFilePath)) {
+            String canonicalDestDir = destinationAppFolder.getCanonicalPath() + File.separator;
+            Enumeration<? extends ZipEntry> entries = zipFile.entries();
+
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+
+                String entryName = entry.getName();
+                if (isFontFile(entryName)) {
+                    String rawFontName = entryName.substring(entryName.lastIndexOf('/') + 1);
+                    String safeFontName = sanitizeFileName(rawFontName);
+                    File outFile = new File(destinationAppFolder, safeFontName);
+
+                    // Prevent Zip Slip path traversal
+                    if (!outFile.getCanonicalPath().startsWith(canonicalDestDir)) {
+                        continue;
+                    }
+
+                    try (InputStream in = zipFile.getInputStream(entry);
+                         OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                        byte[] buffer = new byte[COPY_BUFFER_SIZE];
+                        int bytesRead;
+                        while ((bytesRead = in.read(buffer)) != -1) {
+                            out.write(buffer, 0, bytesRead);
+                        }
+                        extractedCount++;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to extract fonts from " + apkFilePath, e);
+            return "";
+        }
+
+        return extractedCount > 0 ? destinationAppFolder.getPath() : "";
     }
 
-    public StringCount findFontFiles(String apkFilePath) {
+    @NonNull
+    public StringCount findFontFiles(@Nullable String apkFilePath) {
+        if (apkFilePath == null || apkFilePath.trim().isEmpty()) {
+            return new StringCount("NOT FOUND", 0);
+        }
+
         StringBuilder fontFiles = new StringBuilder();
         int count = 0;
-        try (ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(apkFilePath))) {
-            ZipEntry entry;
-            while ((entry = zipInputStream.getNextEntry()) != null) {
+
+        try (ZipFile zipFile = new ZipFile(apkFilePath)) {
+            Enumeration<? extends ZipEntry> entries = zipFile.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+
                 String entryName = entry.getName();
-                if (entryName.toLowerCase().endsWith(".ttf") || entryName.toLowerCase().endsWith(".otf")) {
-                    fontFiles.append(entry).append("\n");
+                if (isFontFile(entryName)) {
+                    if (count > 0) fontFiles.append('\n');
+                    fontFiles.append(entryName);
                     count++;
                 }
-                zipInputStream.closeEntry();
             }
-        } catch (IOException | NullPointerException e) {
-            e.printStackTrace();
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to scan fonts in " + apkFilePath, e);
         }
 
-        if (fontFiles.toString().isBlank()) fontFiles.append("NOT FOUND");
-        return new StringCount(fontFiles.toString().trim(), count);
+        if (count == 0) {
+            return new StringCount("NOT FOUND", 0);
+        }
+        return new StringCount(fontFiles.toString(), count);
     }
 
-    public Drawable getIcon(String apkAbsolutePath) {
-        BundleInfo bundleInfo = lruCache.get(apkAbsolutePath);
-        if (bundleInfo != null && bundleInfo.getIcon() != null) {
-            return new BitmapDrawable(context.getResources(), bundleInfo.getIcon());
+    @Nullable
+    public Drawable getIcon(@Nullable String apkAbsolutePath) {
+        if (apkAbsolutePath != null && !apkAbsolutePath.isEmpty()) {
+            BundleInfo bundleInfo = lruCache.get(apkAbsolutePath);
+            if (bundleInfo != null && bundleInfo.getIcon() != null) {
+                return new BitmapDrawable(appContext.getResources(), bundleInfo.getIcon());
+            }
         }
+
         try {
-            return context.getPackageManager().getApplicationIcon(packageInfo.packageName);
-        }catch (PackageManager.NameNotFoundException e) {
-            packageInfo.applicationInfo.sourceDir = apkAbsolutePath;
-            packageInfo.applicationInfo.publicSourceDir = apkAbsolutePath;
-            return packageInfo.applicationInfo.loadIcon(context.getPackageManager());
+            return packageManager.getApplicationIcon(packageInfo.packageName);
+        } catch (PackageManager.NameNotFoundException e) {
+            ApplicationInfo appInfo = packageInfo.applicationInfo;
+            if (appInfo == null) return null;
+            if (apkAbsolutePath != null && !apkAbsolutePath.isEmpty()) {
+                appInfo.sourceDir = apkAbsolutePath;
+                appInfo.publicSourceDir = apkAbsolutePath;
+            }
+            return appInfo.loadIcon(packageManager);
         }
     }
 
+    @NonNull
     public String getCategory() {
-        CharSequence category = ApplicationInfo.getCategoryTitle(context, packageInfo.applicationInfo.category);
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo == null) {
+            return "Undefined";
+        }
+        CharSequence category = ApplicationInfo.getCategoryTitle(appContext, appInfo.category);
         return category != null ? category.toString() : "Undefined";
     }
 
+    @NonNull
     public String getInstalledDate() {
         long installDate = packageInfo.firstInstallTime;
         return installDate > 0 ? DateFormat.getDateTimeInstance().format(installDate) : "-- NA --";
     }
 
+    @NonNull
     public String getUpdatedDate() {
         long lastUpdateTime = packageInfo.lastUpdateTime;
         return lastUpdateTime > 0 ? DateFormat.getDateTimeInstance().format(lastUpdateTime) : "-- NA --";
     }
 
+    @NonNull
     public String getMainClass() {
-        String className = packageInfo.applicationInfo.className;
-        return className != null ? className : "None";
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        String className = appInfo != null ? appInfo.className : null;
+        return (className != null && !className.isEmpty()) ? className : "None";
     }
 
+    @NonNull
     public String getTheme() {
-        String theme = "NOT FOUND";
-        try {
-            theme = context.getPackageManager().getResourcesForApplication(packageInfo.applicationInfo).getResourceEntryName(packageInfo.applicationInfo.theme);
-            if (theme == null || theme.isEmpty()) return "NOT FOUND";
-        } catch (Exception e) {
-            e.printStackTrace();
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo == null || appInfo.theme == 0) {
+            return "NOT FOUND";
         }
-        return theme;
+        try {
+            Resources resources = getAppResources();
+            if (resources == null) return "NOT FOUND";
+            String theme = resources.getResourceEntryName(appInfo.theme);
+            return (theme != null && !theme.isEmpty()) ? theme : "NOT FOUND";
+        } catch (Resources.NotFoundException e) {
+            return "NOT FOUND";
+        }
     }
 
     @SuppressLint("ResourceType")
+    @NonNull
     public com.drhowdydoo.appinfo.model.Color getColors() {
-        try {
-            Resources resources = context.getPackageManager().getResourcesForApplication(packageInfo.applicationInfo);
-            Resources.Theme theme = resources.newTheme();
-            theme.applyStyle(packageInfo.applicationInfo.theme, true);
-            TypedArray colorPrimaryStyledAttr = theme.obtainStyledAttributes(getAttr("colorPrimary", android.R.attr.colorPrimary, resources));
-            TypedArray colorSecondaryStyledAttr = theme.obtainStyledAttributes(getAttr("colorSecondary", android.R.attr.colorSecondary, resources));
-
-            int colorPrimary = colorPrimaryStyledAttr.getColor(0, colorPrimaryStyledAttr.getColor(1, Color.WHITE));
-            int colorSecondary = colorSecondaryStyledAttr.getColor(0, colorSecondaryStyledAttr.getColor(1, Color.WHITE));
-            colorPrimaryStyledAttr.recycle();
-            colorSecondaryStyledAttr.recycle();
-            return new com.drhowdydoo.appinfo.model.Color(colorPrimary, colorSecondary);
-
-        } catch (Exception e) {
-            e.printStackTrace();
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo == null || appInfo.theme == 0) {
+            return new com.drhowdydoo.appinfo.model.Color(0, 0);
         }
 
-        return new com.drhowdydoo.appinfo.model.Color(0, 0);
+        TypedArray colorPrimaryStyledAttr = null;
+        TypedArray colorSecondaryStyledAttr = null;
+        try {
+            Resources resources = getAppResources();
+            if (resources == null) {
+                return new com.drhowdydoo.appinfo.model.Color(0, 0);
+            }
+
+            Resources.Theme theme = resources.newTheme();
+            theme.applyStyle(appInfo.theme, true);
+
+            colorPrimaryStyledAttr = theme.obtainStyledAttributes(
+                    getAttr("colorPrimary", android.R.attr.colorPrimary, resources));
+            colorSecondaryStyledAttr = theme.obtainStyledAttributes(
+                    getAttr("colorSecondary", android.R.attr.colorSecondary, resources));
+
+            int colorPrimary = colorPrimaryStyledAttr.getColor(
+                    0, colorPrimaryStyledAttr.getColor(1, Color.WHITE));
+            int colorSecondary = colorSecondaryStyledAttr.getColor(
+                    0, colorSecondaryStyledAttr.getColor(1, Color.WHITE));
+
+            return new com.drhowdydoo.appinfo.model.Color(colorPrimary, colorSecondary);
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to resolve theme colors for " + packageInfo.packageName, e);
+            return new com.drhowdydoo.appinfo.model.Color(0, 0);
+        } finally {
+            if (colorPrimaryStyledAttr != null) colorPrimaryStyledAttr.recycle();
+            if (colorSecondaryStyledAttr != null) colorSecondaryStyledAttr.recycle();
+        }
     }
 
+    @SuppressLint("DiscouragedApi")
     private int[] getAttr(String colorName, int colorId, Resources resources) {
-        final int[] attrs = new int[]{
+        return new int[]{
                 resources.getIdentifier(colorName, "attr", packageInfo.packageName),
                 colorId
         };
-        return attrs;
     }
 
+    @SuppressWarnings("deprecation")
+    @NonNull
     public String getInstallSource() {
-        String installSource = "";
         try {
+            String installSource;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                installSource = context.getPackageManager().getInstallSourceInfo(packageInfo.packageName).getInstallingPackageName();
+                installSource = packageManager
+                        .getInstallSourceInfo(packageInfo.packageName)
+                        .getInstallingPackageName();
             } else {
-                installSource = context.getPackageManager().getInstallerPackageName(packageInfo.packageName);
+                installSource = packageManager.getInstallerPackageName(packageInfo.packageName);
             }
-            if (installSource != null) {
-                installSource = Utilities.sourcePackageMap.getOrDefault(installSource, installSource);
-            } else {
-                installSource = "System update or\nInstalled via ADB";
-            }
-        } catch (PackageManager.NameNotFoundException | IllegalArgumentException exception) {
-            installSource = "Unknown";
-        }
 
-        return installSource;
+            if (installSource != null) {
+                return Utilities.sourcePackageMap.getOrDefault(installSource, installSource);
+            }
+            return "System update or\nInstalled via ADB";
+        } catch (PackageManager.NameNotFoundException | IllegalArgumentException exception) {
+            return "Unknown";
+        }
     }
 
+    @NonNull
     public String getMinSdk() {
-        int minSdk = packageInfo.applicationInfo.minSdkVersion;
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo == null) {
+            return "Unknown";
+        }
+        int minSdk = appInfo.minSdkVersion;
         String androidName = Utilities.androidVersions.getOrDefault(minSdk, "Unknown");
         return "API " + minSdk + "\n" + androidName;
     }
 
+    @NonNull
     public String getTargetSdk() {
-        int targetSdk = packageInfo.applicationInfo.targetSdkVersion;
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo == null) return "Unknown";
+        int targetSdk = appInfo.targetSdkVersion;
         String androidName = Utilities.androidVersions.getOrDefault(targetSdk, "Unknown");
         return "API " + targetSdk + "\n" + androidName;
     }
 
+    @NonNull
     public StringCount getPermissions() {
         String[] requestedPermissions = packageInfo.requestedPermissions;
-        if (requestedPermissions == null) return new StringCount("NO PERMISSIONS REQUESTED");
+        if (requestedPermissions == null || requestedPermissions.length == 0) {
+            return new StringCount("NO PERMISSIONS REQUESTED");
+        }
         StringBuilder permissions = new StringBuilder();
-        for (String requestedPermission : requestedPermissions) {
-            permissions.append(requestedPermission).append("\n");
+        for (int i = 0; i < requestedPermissions.length; i++) {
+            if (i > 0) permissions.append('\n');
+            permissions.append(requestedPermissions[i]);
         }
-        return new StringCount(permissions.toString().trim(), requestedPermissions.length);
+        return new StringCount(permissions.toString(), requestedPermissions.length);
     }
 
+    @NonNull
     public StringCount getActivities() {
-        ActivityInfo[] activities = packageInfo.activities;
-        if (activities == null) return new StringCount("NONE");
-        StringBuilder activityList = new StringBuilder();
-        for (ActivityInfo activity : activities) {
-            activityList.append(activity.name).append("\n");
-        }
-        return new StringCount(activityList.toString().trim(), activities.length);
+        return formatComponentNames(packageInfo.activities);
     }
 
+    @NonNull
     public StringCount getBroadcastReceivers() {
-        ActivityInfo[] receiversList = packageInfo.receivers;
-        if (receiversList == null) return new StringCount("NONE");
-        StringBuilder receivers = new StringBuilder();
-        for (ActivityInfo receiver : receiversList) {
-            receivers.append(receiver.name).append("\n");
-        }
-        return new StringCount(receivers.toString().trim(), receiversList.length);
+        return formatComponentNames(packageInfo.receivers);
     }
 
+    @NonNull
     public StringCount getServices() {
-        ServiceInfo[] serviceInfos = packageInfo.services;
-        if (serviceInfos == null) return new StringCount("NONE");
-        StringBuilder services = new StringBuilder();
-        for (ServiceInfo service : serviceInfos) {
-            services.append(service.name).append("\n");
-        }
-        return new StringCount(services.toString().trim(), serviceInfos.length);
+        return formatComponentNames(packageInfo.services);
     }
 
+    @NonNull
     public StringCount getProviders() {
-        ProviderInfo[] providerInfos = packageInfo.providers;
-        if (providerInfos == null) return new StringCount("NONE");
-        StringBuilder providers = new StringBuilder();
-        for (ProviderInfo provider : providerInfos) {
-            providers.append(provider.name).append("\n");
-        }
-        return new StringCount(providers.toString().trim(), providerInfos.length);
+        return formatComponentNames(packageInfo.providers);
     }
 
+    @NonNull
     public StringCount getFeatures() {
         FeatureInfo[] featureInfos = packageInfo.reqFeatures;
-        if (featureInfos == null) return new StringCount("NO FEATURES REQUESTED");
-        StringBuilder features = new StringBuilder();
-        for (FeatureInfo feature : featureInfos) {
-            features.append(feature.name).append("\n");
+        if (featureInfos == null || featureInfos.length == 0) {
+            return new StringCount("NO FEATURES REQUESTED");
         }
-        if (features.toString().isBlank()) features.append("NO FEATURES REQUESTED");
-        return new StringCount(features.toString().trim(), featureInfos.length);
+
+        StringBuilder features = new StringBuilder();
+        int count = 0;
+        for (FeatureInfo feature : featureInfos) {
+            String featureLabel;
+            if (feature.name != null && !feature.name.trim().isEmpty()) {
+                featureLabel = feature.name;
+            } else if (feature.reqGlEsVersion != FeatureInfo.GL_ES_VERSION_UNDEFINED) {
+                featureLabel = "OpenGL ES " + feature.getGlEsVersion();
+            } else {
+                continue;
+            }
+
+            if (count > 0) features.append('\n');
+            features.append(featureLabel);
+            count++;
+        }
+
+        if (count == 0) {
+            return new StringCount("NO FEATURES REQUESTED");
+        }
+        return new StringCount(features.toString(), count);
     }
 
+    @NonNull
     public String getDataDirPath() {
-        String path = packageInfo.applicationInfo.dataDir;
-        return path != null ? path : "NOT FOUND";
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        String path = appInfo != null ? appInfo.dataDir : null;
+        return (path != null && !path.isEmpty()) ? path : "NOT FOUND";
     }
 
-    public String getSourceDirPath(String apkAbsolutePath) {
-        if (Constants.apkBundleExtensions.contains(Utilities.getExtension(apkAbsolutePath))) return apkAbsolutePath;
-        return packageInfo.applicationInfo.sourceDir;
+    @NonNull
+    public String getSourceDirPath(@Nullable String apkAbsolutePath) {
+        if (apkAbsolutePath != null && !apkAbsolutePath.isEmpty()
+                && Constants.apkBundleExtensions.contains(Utilities.getExtension(apkAbsolutePath))) {
+            return apkAbsolutePath;
+        }
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        String sourceDir = appInfo != null ? appInfo.sourceDir : null;
+        if (sourceDir != null && !sourceDir.isEmpty()) {
+            return sourceDir;
+        }
+        return apkAbsolutePath != null ? apkAbsolutePath : "NOT FOUND";
     }
 
+    @NonNull
     public String getNativeLibraryPath() {
-        String path = packageInfo.applicationInfo.nativeLibraryDir;
-        return path != null ? path : "NOT FOUND";
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        String path = appInfo != null ? appInfo.nativeLibraryDir : null;
+        return (path != null && !path.isEmpty()) ? path : "NOT FOUND";
     }
 
-    public Optional<Map<String, String>> getSignatures() {
-        Map<String, String> signatures = new HashMap<>(2);
-        StringBuilder certificates = new StringBuilder();
+    public static final class SignatureInfo {
+        @NonNull private final String certificates;
+        @NonNull private final String signingKeys;
+
+        public SignatureInfo(@NonNull String certificates, @NonNull String signingKeys) {
+            this.certificates = certificates;
+            this.signingKeys = signingKeys;
+        }
+
+        @NonNull
+        public String getCertificates() {
+            return certificates;
+        }
+
+        @NonNull
+        public String getSigningKeys() {
+            return signingKeys;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @NonNull
+    public Optional<SignatureInfo> getSignatures() {
         Signature[] apkContentsSigners;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             if (packageInfo.signingInfo == null) return Optional.empty();
-            if (packageInfo.signingInfo.hasMultipleSigners()) {
-                apkContentsSigners = packageInfo.signingInfo.getApkContentsSigners();
-            } else {
-                apkContentsSigners = packageInfo.signingInfo.getSigningCertificateHistory();
-            }
+            apkContentsSigners = packageInfo.signingInfo.hasMultipleSigners()
+                    ? packageInfo.signingInfo.getApkContentsSigners()
+                    : packageInfo.signingInfo.getSigningCertificateHistory();
         } else {
             apkContentsSigners = packageInfo.signatures;
-            if (apkContentsSigners == null) return Optional.empty();
+        }
+
+        if (apkContentsSigners == null || apkContentsSigners.length == 0) {
+            return Optional.empty();
         }
 
         StringBuilder signingKeys = new StringBuilder();
-        for (Signature apkContentsSigner : apkContentsSigners) {
-            final byte[] rawCert = apkContentsSigner.toByteArray();
-            InputStream certStream = new ByteArrayInputStream(rawCert);
+        StringBuilder certificates = new StringBuilder();
 
-            try {
-                MessageDigest md5 = MessageDigest.getInstance("MD5");
-                MessageDigest hash = MessageDigest.getInstance("SHA");
-                MessageDigest sha1 = MessageDigest.getInstance("SHA1");
-                MessageDigest sha256 = MessageDigest.getInstance("SHA256");
+        try {
+            MessageDigest md5 = MessageDigest.getInstance("MD5");
+            MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
 
-                md5.update(rawCert);
-                hash.update(rawCert);
-                sha1.update(rawCert);
-                sha256.update(rawCert);
+            for (Signature signer : apkContentsSigners) {
+                if (signer == null) continue;
 
-                String hashKey = Base64.encodeToString(hash.digest(), Base64.DEFAULT).trim();
-                String md5Hash = hashToHex(md5.digest());
-                String sha1Hash = hashToHex(sha1.digest());
-                String sha256Hash = hashToHex(sha256.digest());
+                final byte[] rawCert = signer.toByteArray();
+                md5.reset();
+                sha1.reset();
+                sha256.reset();
 
-                signingKeys.append("Hash : ").append(hashKey).append("\n")
-                        .append("MD5 : ").append(md5Hash).append("\n")
-                        .append("SHA1 : ").append(sha1Hash).append("\n")
-                        .append("SHA256 : ").append(sha256Hash).append("\n\n");
+                byte[] md5Digest = md5.digest(rawCert);
+                byte[] sha1Digest = sha1.digest(rawCert);
+                byte[] sha256Digest = sha256.digest(rawCert);
 
-                CertificateFactory certFactory = CertificateFactory.getInstance("X509");
-                X509Certificate x509Cert = (X509Certificate) certFactory.generateCertificate(certStream);
-                certificates.append("Certificate serial number : ").append(x509Cert.getSerialNumber()).append("\n")
-                        .append("Signature Algorithm : ").append(x509Cert.getSigAlgName()).append("\n");
+                signingKeys.append("Hash : ").append(Base64.encodeToString(sha1Digest, Base64.NO_WRAP)).append('\n')
+                        .append("MD5 : ").append(hashToHex(md5Digest)).append('\n')
+                        .append("SHA1 : ").append(hashToHex(sha1Digest)).append('\n')
+                        .append("SHA256 : ").append(hashToHex(sha256Digest)).append("\n\n");
 
-                certificates.append(transformIssuerDNString(x509Cert.getIssuerDN().getName())).append("\n");
+                try (InputStream certStream = new ByteArrayInputStream(rawCert)) {
+                    X509Certificate x509Cert = (X509Certificate) certFactory.generateCertificate(certStream);
+                    certificates.append("Certificate serial number : ").append(x509Cert.getSerialNumber()).append('\n')
+                            .append("Signature Algorithm : ").append(x509Cert.getSigAlgName()).append('\n');
 
-            } catch (NoSuchAlgorithmException | CertificateException e) {
-                e.printStackTrace();
+                    String issuerName = x509Cert.getIssuerX500Principal() != null
+                            ? x509Cert.getIssuerX500Principal().getName()
+                            : "";
+                    certificates.append(transformIssuerDNString(issuerName)).append('\n');
+                }
+            }
+        } catch (NoSuchAlgorithmException | CertificateException | IOException e) {
+            Log.e(TAG, "Error parsing signatures for " + packageInfo.packageName, e);
+        }
+
+        String keysResult = signingKeys.toString().trim();
+        String certsResult = certificates.toString().trim();
+        if (keysResult.isEmpty() && certsResult.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return Optional.of(new SignatureInfo(
+                certsResult.isEmpty() ? "NOT FOUND" : certsResult,
+                keysResult.isEmpty() ? "NOT FOUND" : keysResult
+        ));
+    }
+
+    @Nullable
+    private synchronized Resources getAppResources() {
+        if (!appResourcesLoaded) {
+            appResourcesLoaded = true;
+            ApplicationInfo appInfo = packageInfo.applicationInfo;
+            if (appInfo != null) {
+                try {
+                    cachedAppResources = packageManager.getResourcesForApplication(appInfo);
+                } catch (PackageManager.NameNotFoundException e) {
+                    cachedAppResources = null;
+                }
             }
         }
-
-        signatures.put("signing_keys", signingKeys.toString().trim());
-        signatures.put("certificates", certificates.toString().trim());
-
-        return Optional.of(signatures);
+        return cachedAppResources;
     }
 
-    private String hashToHex(byte[] digest) {
-        StringBuilder toRet = new StringBuilder();
-        for (byte b : digest) {
-            String hex = String.format("%02x", b);
-            toRet.append(hex).append(":");
+    @NonNull
+    private StringCount formatComponentNames(@Nullable android.content.pm.ComponentInfo[] components) {
+        if (components == null || components.length == 0) {
+            return new StringCount("NONE");
         }
-        toRet.setLength(toRet.length() - 1); // Remove the trailing ":"
-        return toRet.toString();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < components.length; i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(components[i].name);
+        }
+        return new StringCount(sb.toString(), components.length);
     }
 
-    private String transformIssuerDNString(String issuerDNString) {
-        String[] pairs = issuerDNString.split(",");
-        StringBuilder transformedString = new StringBuilder();
+    private static boolean isFontFile(@NonNull String entryName) {
+        String lower = entryName.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".ttf") || lower.endsWith(".otf");
+    }
+
+    @NonNull
+    private static String sanitizeFileName(@NonNull String name) {
+        String sanitized = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return sanitized.isEmpty() ? "unnamed" : sanitized;
+    }
+
+    @NonNull
+    private String hashToHex(@NonNull byte[] digest) {
+        if (digest.length == 0) return "";
+        StringBuilder sb = new StringBuilder(digest.length * 3 - 1);
+        for (int i = 0; i < digest.length; i++) {
+            if (i > 0) sb.append(':');
+            int v = digest[i] & 0xFF;
+            sb.append(HEX_CHARS[v >>> 4]).append(HEX_CHARS[v & 0x0F]);
+        }
+        return sb.toString();
+    }
+
+    @NonNull
+    private String transformIssuerDNString(@Nullable String issuerDNString) {
+        if (issuerDNString == null || issuerDNString.trim().isEmpty()) {
+            return "";
+        }
+        // Split on unescaped commas
+        String[] pairs = issuerDNString.split("(?<!\\\\),");
+        StringBuilder transformed = new StringBuilder();
 
         for (String pair : pairs) {
-            String[] keyValue = pair.split("=");
+            String[] keyValue = pair.split("=", 2);
             if (keyValue.length == 2) {
-                String attribute = keyValue[0];
-                String value = keyValue[1].replace("\\", "");
-                transformedString.append(expandSignatureAbbreviation(attribute)).append(" : ").append(value).append("\n");
+                String attribute = keyValue[0].trim().toUpperCase(Locale.ROOT);
+                String value = keyValue[1].trim().replace("\\", "");
+                transformed.append(expandSignatureAbbreviation(attribute))
+                        .append(" : ")
+                        .append(value)
+                        .append('\n');
             }
         }
-
-        return transformedString.toString();
+        return transformed.toString();
     }
 
-    private String expandSignatureAbbreviation(String abbreviation) {
+    @NonNull
+    private String expandSignatureAbbreviation(@NonNull String abbreviation) {
         switch (abbreviation) {
             case "EMAILADDRESS":
+            case "1.2.840.113549.1.9.1":
                 return "Email Address";
             case "CN":
                 return "Common Name";
@@ -380,8 +584,8 @@ public class AppDetailsManager {
                 return "State";
             case "C":
                 return "Country";
+            default:
+                return abbreviation;
         }
-        return abbreviation;
     }
-
 }

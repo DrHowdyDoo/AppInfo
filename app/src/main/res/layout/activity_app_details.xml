@@ -127,7 +127,7 @@
         android:drawablePadding="8dp"
         android:gravity="center"
         android:layout_gravity="center"
-        android:text="Package not found \nMaybe app is uninstalled"
+        android:text="Package not found \nMaybe app is uninstalled or archived"
         android:textAppearance="?textAppearanceTitleMedium"
         android:visibility="gone"
         tools:visibility="visible"

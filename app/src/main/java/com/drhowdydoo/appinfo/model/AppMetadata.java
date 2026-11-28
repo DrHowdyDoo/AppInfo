@@ -1,8 +1,19 @@
 package com.drhowdydoo.appinfo.model;
 
+import androidx.annotation.NonNull;
+
 public class AppMetadata {
 
-    private String category, minSdk, targetSdk, installDt, updatedDt, source, packageName, mainClass, theme, colors;
+    private String category;
+    private String minSdk;
+    private String targetSdk;
+    private String installDt;
+    private String updatedDt;
+    private String source;
+    private String packageName;
+    private String mainClass;
+    private String theme;
+    private String colors;
 
     public AppMetadata(String category,
                        String minSdk,
@@ -11,8 +22,9 @@ public class AppMetadata {
                        String updatedDt,
                        String source,
                        String packageName,
-                       String mainClass, String theme, String colors) {
-
+                       String mainClass,
+                       String theme,
+                       String colors) {
         this.category = category;
         this.minSdk = minSdk;
         this.targetSdk = targetSdk;
@@ -26,96 +38,93 @@ public class AppMetadata {
     }
 
     public AppMetadata() {
-        this.category = "";
-        this.minSdk = "";
-        this.targetSdk = "";
-        this.installDt = "";
-        this.updatedDt = "";
-        this.source = "";
-        this.packageName = "";
-        this.mainClass = "";
-        this.theme = "";
-        this.colors = "";
+        this("", "", "", "", "", "", "", "", "", "");
     }
 
-
+    @NonNull
     public String getCategory() {
-        if (category == null || category.isEmpty()) return "Undefined";
-        return category;
+        return (category == null || category.isEmpty()) ? "Undefined" : category;
     }
 
     public void setCategory(String category) {
         this.category = category;
     }
 
+    @NonNull
     public String getMinSdk() {
-        return minSdk;
+        return minSdk != null ? minSdk : "";
     }
 
     public void setMinSdk(String minSdk) {
         this.minSdk = minSdk;
     }
 
+    @NonNull
     public String getTargetSdk() {
-        return targetSdk;
+        return targetSdk != null ? targetSdk : "";
     }
 
     public void setTargetSdk(String targetSdk) {
         this.targetSdk = targetSdk;
     }
 
+    @NonNull
     public String getInstallDt() {
-        return installDt;
+        return installDt != null ? installDt : "";
     }
 
     public void setInstallDt(String installDt) {
         this.installDt = installDt;
     }
 
+    @NonNull
     public String getUpdatedDt() {
-        return updatedDt;
+        return updatedDt != null ? updatedDt : "";
     }
 
     public void setUpdatedDt(String updatedDt) {
         this.updatedDt = updatedDt;
     }
 
+    @NonNull
     public String getSource() {
-        if (source == null || source.isEmpty()) return "Unknown";
-        return source;
+        return (source == null || source.isEmpty()) ? "Unknown" : source;
     }
 
     public void setSource(String source) {
         this.source = source;
     }
 
+    @NonNull
     public String getPackageName() {
-        return packageName;
+        return packageName != null ? packageName : "";
     }
 
     public void setPackageName(String packageName) {
         this.packageName = packageName;
     }
 
+    @NonNull
     public String getMainClass() {
-        if (mainClass == null || mainClass.isEmpty()) return "None";
-        return mainClass;
+        return (mainClass == null || mainClass.isEmpty()) ? "None" : mainClass;
     }
 
     public void setMainClass(String mainClass) {
         this.mainClass = mainClass;
     }
 
+    @NonNull
     public String getTheme() {
-        return theme;
+        return theme != null ? theme : "";
     }
 
     public void setTheme(String theme) {
         this.theme = theme;
     }
 
+    @NonNull
     public String getColors() {
-        return colors;
+        return colors != null ? colors : "";
     }
 
     public void setColors(String colors) {

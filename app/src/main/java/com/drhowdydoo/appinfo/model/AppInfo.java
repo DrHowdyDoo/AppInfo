@@ -23,6 +23,8 @@ public class AppInfo {
 
     private String installSource;
 
+    private boolean isArchived;
+
     public AppInfo(String appName,
                    Drawable appIcon,
                    long appLastUpdateTime,
@@ -43,6 +45,13 @@ public class AppInfo {
         this.installSource = installSource;
     }
 
+    public boolean isArchived() {
+        return isArchived;
+    }
+
+    public void setArchived(boolean archived) {
+        isArchived = archived;
+    }
 
     public String getPackageName() {
         return packageName;
@@ -152,12 +161,27 @@ public class AppInfo {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
-        AppInfo appInfo1 = (AppInfo) o;
-        return appLastUpdateTime == appInfo1.appLastUpdateTime && size == appInfo1.size && lastTimeUsed == appInfo1.lastTimeUsed && isSplitApp == appInfo1.isSplitApp && isSystemApp == appInfo1.isSystemApp && Objects.equals(appName, appInfo1.appName) && Objects.equals(appIcon, appInfo1.appIcon) && Objects.equals(appInfo, appInfo1.appInfo) && Objects.equals(appVersion, appInfo1.appVersion) && totalForegroundTime == appInfo1.totalForegroundTime;
+        AppInfo other = (AppInfo) o;
+        return appLastUpdateTime == other.appLastUpdateTime
+                && size == other.size
+                && lastTimeUsed == other.lastTimeUsed
+                && isSplitApp == other.isSplitApp
+                && isSystemApp == other.isSystemApp
+                && totalForegroundTime == other.totalForegroundTime
+                && installTmStamp == other.installTmStamp
+                && isArchived == other.isArchived
+                && Objects.equals(packageName, other.packageName)
+                && Objects.equals(appName, other.appName)
+                && Objects.equals(appVersion, other.appVersion)
+                && Objects.equals(installSource, other.installSource);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(appName, appIcon, appLastUpdateTime, size, appInfo, lastTimeUsed, isSplitApp, appVersion, isSystemApp, totalForegroundTime);
+        return Objects.hash(
+                packageName, appName, appLastUpdateTime, size, lastTimeUsed,
+                isSplitApp, appVersion, isSystemApp, totalForegroundTime,
+                installTmStamp, installSource, isArchived
+        );
     }
 }
