@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -24,6 +25,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
@@ -41,8 +43,13 @@ import com.drhowdydoo.appinfo.util.Constants;
 import com.drhowdydoo.appinfo.util.Utilities;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.loadingindicator.LoadingIndicator;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.shape.RelativeCornerSize;
 
 import java.util.List;
 
@@ -217,12 +224,237 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
         holder.gridBinding.tvThemeValue.setText(appMetadata.getTheme());
         holder.gridBinding.tvColorValue.setText(appMetadata.getColors());
 
+        bindMetadataBadges(
+                holder.gridBinding.cardPlatformBadges,
+                holder.gridBinding.chipGroupBadges,
+                appMetadata
+        );
+
         holder.gridBinding.btnInfo.setEnabled(isInstalled);
-        holder.gridBinding.splitBtn.setEnabled(!isApk);
+        holder.gridBinding.splitBtn.setEnabled(!isApk && !appMetadata.isArchived());
         holder.gridBinding.splitBtn.setVisibility(isExtractingApk ? View.INVISIBLE : View.VISIBLE);
         holder.gridBinding.extractApkLoadingIndicator.setVisibility(isExtractingApk ? View.VISIBLE : View.INVISIBLE);
 
         setUpClickListeners(holder);
+    }
+
+    private void bindMetadataBadges(@NonNull MaterialCardView badgesCard,
+                                    @NonNull ChipGroup chipGroup,
+                                    @NonNull AppMetadata metadata) {
+        chipGroup.removeAllViews();
+
+        // 1. AI Agent Readiness (High-emphasis primary pill)
+        if (metadata.isAiReady()) {
+            int fnCount = metadata.getAiFunctions().size();
+            String label = fnCount > 0 ? "AI Ready · " + fnCount : "AI Ready";
+            addBadgeChip(
+                    chipGroup,
+                    label,
+                    R.drawable.outline_stars_24,
+                    com.google.android.material.R.attr.colorPrimaryFixed,
+                    com.google.android.material.R.attr.colorOnPrimary,
+                    v -> showAiFunctionsDialog(metadata)
+            );
+        }
+
+        // 2. Quantum-Safe Signed (Tertiary accent pill)
+        if (metadata.isQuantumSafeSigned()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Quantum-Safe",
+                    R.drawable.outline_vpn_key_24,
+                    com.google.android.material.R.attr.colorTertiaryContainer,
+                    com.google.android.material.R.attr.colorOnTertiaryContainer,
+                    v -> showBadgeInfoDialog(
+                            "Quantum-Safe Signed",
+                            R.drawable.outline_vpn_key_24,
+                            "Signed with Android 17 APK Signature Scheme v3.2 (hybrid classical + post-quantum ML-DSA signature)."
+                    )
+            );
+        }
+
+        // 3. Force-Stopped State (Error tonal pill)
+        if (metadata.isForceStopped()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Force-Stopped",
+                    R.drawable.round_visibility_off,
+                    com.google.android.material.R.attr.colorErrorContainer,
+                    com.google.android.material.R.attr.colorOnErrorContainer,
+                    v -> showBadgeInfoDialog(
+                            "Force-Stopped",
+                            R.drawable.round_visibility_off,
+                            "This app is currently in a stopped state. Background jobs, alarms, and implicit broadcasts won't run until you launch it again."
+                    )
+            );
+        }
+
+        // 4. Archived / Archivable
+        if (metadata.isArchived()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Archived",
+                    R.drawable.round_folder_zip_24,
+                    com.google.android.material.R.attr.colorErrorContainer,
+                    com.google.android.material.R.attr.colorOnErrorContainer,
+                    v -> showBadgeInfoDialog(
+                            "Archived App",
+                            R.drawable.round_folder_zip_24,
+                            "This app's APK files have been archived to save storage while keeping user data intact."
+                    )
+            );
+        } else if (metadata.isArchivable()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Archivable",
+                    R.drawable.outline_backup_24,
+                    com.google.android.material.R.attr.colorSecondaryContainer,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer,
+                    v -> showBadgeInfoDialog(
+                            "Archivable",
+                            R.drawable.outline_backup_24,
+                            "Android can archive this app to reclaim APK storage while preserving your personal data and launcher icon."
+                    )
+            );
+        }
+
+        // 5. App Bubbles Support
+        if (metadata.supportsAppBubbles()) {
+            addBadgeChip(
+                    chipGroup,
+                    "App Bubbles",
+                    R.drawable.round_widgets_24,
+                    com.google.android.material.R.attr.colorSecondaryContainer,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer,
+                    v -> showBadgeInfoDialog(
+                            "App Bubbles Support",
+                            R.drawable.round_widgets_24,
+                            metadata.getAppBubblesReason()
+                    )
+            );
+        }
+
+        // 6. Predictive Back
+        if (metadata.supportsPredictiveBack()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Predictive Back",
+                    R.drawable.round_arrow_back,
+                    com.google.android.material.R.attr.colorSecondaryContainer,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer,
+                    v -> showBadgeInfoDialog(
+                            "Predictive Back",
+                            R.drawable.round_arrow_back,
+                            metadata.getPredictiveBackReason()
+                    )
+            );
+        }
+
+        // 7. Safer Intents
+        if (metadata.isSaferIntentsEnforced()) {
+            addBadgeChip(
+                    chipGroup,
+                    "Safer Intents",
+                    R.drawable.outline_shield_24,
+                    com.google.android.material.R.attr.colorSecondaryContainer,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer,
+                    v -> showBadgeInfoDialog(
+                            "Safer Intents",
+                            R.drawable.outline_shield_24,
+                            metadata.getSaferIntentsReason()
+                    )
+            );
+        }
+
+        badgesCard.setVisibility(chipGroup.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void addBadgeChip(@NonNull ChipGroup chipGroup,
+                              @NonNull String label,
+                              @DrawableRes int iconRes,
+                              int bgColorAttr,
+                              int contentColorAttr,
+                              @NonNull View.OnClickListener onClickListener) {
+        Chip chip = new Chip(context);
+        chip.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium);
+        chip.setText(label);
+
+        chip.setShapeAppearanceModel(
+                chip.getShapeAppearanceModel()
+                        .toBuilder()
+                        .setAllCornerSizes(new RelativeCornerSize(0.5f))
+                        .build()
+        );
+
+        chip.setChipMinHeight(Utilities.dpToPx(context, 32));
+        chip.setChipStartPadding(Utilities.dpToPx(context, 10));
+        chip.setChipEndPadding(Utilities.dpToPx(context, 12));
+        chip.setChipIconResource(iconRes);
+        chip.setChipIconVisible(true);
+        chip.setChipIconSize(Utilities.dpToPx(context, 15));
+        chip.setIconStartPadding(Utilities.dpToPx(context, 2));
+        chip.setIconEndPadding(Utilities.dpToPx(context, 4));
+        chip.setTextStartPadding(Utilities.dpToPx(context, 4));
+        chip.setTextEndPadding(Utilities.dpToPx(context, 2));
+        chip.setEnsureMinTouchTargetSize(false);
+        chip.setCheckable(false);
+        chip.setClickable(true);
+        chip.setChipStrokeWidth(0f);
+
+        int bgColor = MaterialColors.getColor(chipGroup, bgColorAttr);
+        int contentColor = MaterialColors.getColor(chipGroup, contentColorAttr);
+        chip.setChipBackgroundColor(ColorStateList.valueOf(bgColor));
+        chip.setTextColor(contentColor);
+        chip.setChipIconTint(ColorStateList.valueOf(contentColor));
+        chip.setOnClickListener(onClickListener);
+
+        chipGroup.addView(chip);
+    }
+
+    private void showBadgeInfoDialog(@NonNull String title,
+                                     @DrawableRes int iconRes,
+                                     @NonNull String message) {
+        new MaterialAlertDialogBuilder(context)
+                .setIcon(iconRes)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Got it", (dialog, which) -> dialog.dismiss())
+                .show();
+    }
+
+    private void showAiFunctionsDialog(@NonNull AppMetadata metadata) {
+        StringBuilder body = new StringBuilder();
+        if (!metadata.getAiSummary().isEmpty()) {
+            body.append(metadata.getAiSummary()).append("\n\n");
+        }
+
+        List<AppMetadata.AiFunctionInfo> functions = metadata.getAiFunctions();
+        if (functions.isEmpty()) {
+            body.append("This app declares an AppFunctionService for on-device AI agents (such as Gemini), ")
+                    .append("but no static XML function schema was embedded in the base APK.");
+        } else {
+            body.append("Exposed AI Functions (").append(functions.size()).append("):\n\n");
+            for (int i = 0; i < functions.size(); i++) {
+                AppMetadata.AiFunctionInfo fn = functions.get(i);
+                body.append(i + 1).append(". ").append(fn.getDisplayName()).append('\n');
+                if (!fn.getDescription().isEmpty()) {
+                    body.append("   ").append(fn.getDescription()).append('\n');
+                }
+                if (!fn.getId().equals(fn.getDisplayName())) {
+                    body.append("   ID: ").append(fn.getId()).append('\n');
+                }
+                if (i < functions.size() - 1) {
+                    body.append('\n');
+                }
+            }
+        }
+
+        new MaterialAlertDialogBuilder(context)
+                .setIcon(R.drawable.outline_stars_24)
+                .setTitle("AI Agent Readiness (AppFunctions)")
+                .setMessage(body.toString().trim())
+                .setPositiveButton("Close", (dialog, which) -> dialog.dismiss())
+                .show();
     }
 
     private void setUpClickListeners(@NonNull HeaderViewHolder holder) {

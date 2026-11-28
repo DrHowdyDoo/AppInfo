@@ -609,6 +609,7 @@
     </com.google.android.material.card.MaterialCardView>
 
     <GridLayout
+        android:id="@+id/theme_color_grid_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:columnCount="2"
@@ -723,6 +724,58 @@
         </com.google.android.material.card.MaterialCardView>
 
     </GridLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardPlatformBadges"
+        style="?attr/materialCardViewElevatedStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="2dp"
+        app:cardCornerRadius="32dp"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/theme_color_grid_layout"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
+            android:layout_marginVertical="@dimen/pill_margin_vertical"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:src="@drawable/outline_stars_24" />
+
+                <TextView
+                    android:id="@+id/tvCapabilitiesTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="Capabilities &amp; status"
+                    android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+            </LinearLayout>
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupBadges"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                app:chipSpacingHorizontal="6dp"
+                app:chipSpacingVertical="6dp" />
+
+        </LinearLayout>
+
+    </com.google.android.material.card.MaterialCardView>
 
 
 </androidx.constraintlayout.widget.ConstraintLayout>

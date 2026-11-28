@@ -1,14 +1,17 @@
 package com.drhowdydoo.appinfo.util;
 
 import android.annotation.SuppressLint;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.content.res.XmlResourceParser;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -16,13 +19,18 @@ import android.os.Build;
 import android.os.Environment;
 import android.util.Base64;
 import android.util.Log;
+import android.util.Xml;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.drhowdydoo.appinfo.model.AppMetadata;
 import com.drhowdydoo.appinfo.model.BundleInfo;
 import com.drhowdydoo.appinfo.model.LRUCache;
 import com.drhowdydoo.appinfo.model.StringCount;
+
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
@@ -31,17 +39,22 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Enumeration;
-import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -50,6 +63,23 @@ public class AppDetailsManager {
     private static final String TAG = "AppDetailsManager";
     private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
     private static final int COPY_BUFFER_SIZE = 8192;
+
+    private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+    private static final String PROP_APP_FUNCTIONS_V2 = "android.app.appfunctions.v2";
+    private static final String PROP_APP_FUNCTIONS_V1 = "android.app.appfunctions";
+    private static final String PERM_BIND_APP_FUNCTION_SERVICE = "android.permission.BIND_APP_FUNCTION_SERVICE";
+
+    private static final int API_ANDROID_15 = 35;
+    private static final int API_ANDROID_16 = 36;
+    private static final int API_ANDROID_17 = 37;
+
+    // APK Signing Block constants (v3.2 PQC hybrid scheme ID: 0x70e1c89f)
+    private static final int ZIP_EOCD_MIN_SIZE = 22;
+    private static final int ZIP_EOCD_MAX_COMMENT = 65535;
+    private static final int ZIP_EOCD_MAGIC = 0x06054b50;
+    private static final long APK_SIG_BLOCK_MAGIC_LO = 0x20676953204b5041L; // "APK Sig "
+    private static final long APK_SIG_BLOCK_MAGIC_HI = 0x3234206b636f6c42L; // "Block 42"
+    private static final int APK_SIG_SCHEME_V32_BLOCK_ID = 0x70e1c89f;
 
     private final Context appContext;
     private final PackageManager packageManager;
@@ -97,7 +127,6 @@ public class AppDetailsManager {
                     String safeFontName = sanitizeFileName(rawFontName);
                     File outFile = new File(destinationAppFolder, safeFontName);
 
-                    // Prevent Zip Slip path traversal
                     if (!outFile.getCanonicalPath().startsWith(canonicalDestDir)) {
                         continue;
                     }
@@ -127,10 +156,15 @@ public class AppDetailsManager {
             return new StringCount("NOT FOUND", 0);
         }
 
+        File apkFile = new File(apkFilePath);
+        if (!apkFile.isFile()) {
+            return new StringCount("NOT FOUND", 0);
+        }
+
         StringBuilder fontFiles = new StringBuilder();
         int count = 0;
 
-        try (ZipFile zipFile = new ZipFile(apkFilePath)) {
+        try (ZipFile zipFile = new ZipFile(apkFile)) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -151,6 +185,556 @@ public class AppDetailsManager {
             return new StringCount("NOT FOUND", 0);
         }
         return new StringCount(fontFiles.toString(), count);
+    }
+
+    public void populatePlatformBadges(@NonNull AppMetadata metadata,
+                                       @Nullable String apkAbsolutePath,
+                                       boolean isInstalled) {
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        String apkPath = resolveInspectableApkPath(apkAbsolutePath);
+        int targetSdk = appInfo != null ? appInfo.targetSdkVersion : 0;
+        boolean isArchived = isAppArchived();
+
+        metadata.setArchived(isArchived);
+        metadata.setArchivable(isInstalled && !isArchived && isAppArchivable());
+        metadata.setForceStopped(isInstalled && isForceStopped());
+
+        ManifestInsights manifest = parseManifestInsights(apkPath);
+
+        // 1. Quantum-Safe Signed (APK Signature Scheme v3.2 / ML-DSA)
+        metadata.setQuantumSafeSigned(isQuantumSafeSigned(apkPath));
+
+        // 2. AI Agent Readiness (AppFunctions)
+        AiAgentResult aiResult = inspectAiAgentReadiness(apkPath, manifest);
+        metadata.setAiReady(aiResult.isAiReady);
+        metadata.setAiSummary(aiResult.summary);
+        metadata.setAiFunctions(aiResult.functions);
+
+        // 3. App Bubbles / Adaptive Resizability Support
+        boolean isGame = appInfo != null && appInfo.category == ApplicationInfo.CATEGORY_GAME;
+        if (targetSdk >= API_ANDROID_17 && !isGame) {
+            metadata.setSupportsAppBubbles(
+                    true,
+                    "Targets Android 17 (API " + targetSdk + "): system enforces adaptive resizability and App Bubbles for non-game apps."
+            );
+        } else if (Boolean.TRUE.equals(manifest.resizeableActivity)) {
+            metadata.setSupportsAppBubbles(
+                    true,
+                    "Declares android:resizeableActivity=\"true\" in its manifest, enabling multi-window and App Bubbles."
+            );
+        } else if (manifest.resizeableActivity == null && targetSdk >= Build.VERSION_CODES.N) {
+            metadata.setSupportsAppBubbles(
+                    true,
+                    "Defaults to resizeable (API " + targetSdk + "), allowing floating App Bubbles and multi-window mode."
+            );
+        } else {
+            metadata.setSupportsAppBubbles(false, "");
+        }
+
+        // 4. Predictive Back Support
+        if (Boolean.TRUE.equals(manifest.enableOnBackInvokedCallback)) {
+            metadata.setSupportsPredictiveBack(
+                    true,
+                    "Explicitly opts in via android:enableOnBackInvokedCallback=\"true\"."
+            );
+        } else if (Boolean.FALSE.equals(manifest.enableOnBackInvokedCallback)) {
+            metadata.setSupportsPredictiveBack(false, "");
+        } else if (targetSdk >= API_ANDROID_16) {
+            metadata.setSupportsPredictiveBack(
+                    true,
+                    "Enabled by default for apps targeting Android 16+ (API " + targetSdk + ")."
+            );
+        } else {
+            metadata.setSupportsPredictiveBack(false, "");
+        }
+
+        // 5. Safer Intents
+        if (targetSdk >= API_ANDROID_15) {
+            String reason = targetSdk >= API_ANDROID_16
+                    ? "Targets API " + targetSdk + ": enforces Safer Intents filter matching and stricter intent resolution."
+                    : "Targets API " + targetSdk + ": enforces Android 15 Safer Intents filter matching for explicit intents.";
+            metadata.setSaferIntentsEnforced(true, reason);
+        } else if (manifest.explicitSaferIntentFlags) {
+            metadata.setSaferIntentsEnforced(
+                    true,
+                    "Explicitly declares Safer Intents manifest attributes."
+            );
+        } else {
+            metadata.setSaferIntentsEnforced(false, "");
+        }
+    }
+
+    public boolean isAppArchived() {
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                && appInfo != null
+                && appInfo.isArchived;
+    }
+
+    public boolean isAppArchivable() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return false;
+        }
+        try {
+            return packageManager.isAppArchivable(packageInfo.packageName);
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    public boolean isForceStopped() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            try {
+                return packageManager.isPackageStopped(packageInfo.packageName);
+            } catch (PackageManager.NameNotFoundException | SecurityException e) {
+                // Fall through to ApplicationInfo flag check
+            }
+        }
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        return appInfo != null && (appInfo.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+    }
+
+    public boolean isQuantumSafeSigned(@Nullable String apkPath) {
+        if (apkPath != null && hasApkSignatureV32Block(apkPath)) {
+            return true;
+        }
+        return hasPqcCertificateInSigningInfo();
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean hasPqcCertificateInSigningInfo() {
+        Signature[] signers;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (packageInfo.signingInfo == null) return false;
+            signers = packageInfo.signingInfo.hasMultipleSigners()
+                    ? packageInfo.signingInfo.getApkContentsSigners()
+                    : packageInfo.signingInfo.getSigningCertificateHistory();
+        } else {
+            signers = packageInfo.signatures;
+        }
+        if (signers == null) return false;
+
+        try {
+            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
+            for (Signature signer : signers) {
+                if (signer == null) continue;
+                try (InputStream is = new ByteArrayInputStream(signer.toByteArray())) {
+                    X509Certificate cert = (X509Certificate) certFactory.generateCertificate(is);
+                    String sigAlg = cert.getSigAlgName();
+                    String keyAlg = cert.getPublicKey() != null ? cert.getPublicKey().getAlgorithm() : "";
+                    if (containsPqcAlgorithm(sigAlg) || containsPqcAlgorithm(keyAlg)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Non-fatal fallback
+        }
+        return false;
+    }
+
+    private static boolean containsPqcAlgorithm(@Nullable String alg) {
+        if (alg == null) return false;
+        String upper = alg.toUpperCase(Locale.ROOT);
+        return upper.contains("ML-DSA") || upper.contains("MLDSA") || upper.contains("DILITHIUM");
+    }
+
+    private boolean hasApkSignatureV32Block(@NonNull String apkPath) {
+        File file = new File(apkPath);
+        if (!file.isFile() || file.length() < ZIP_EOCD_MIN_SIZE + 32) {
+            return false;
+        }
+
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            long fileSize = raf.length();
+            long centralDirOffset = findZipCentralDirOffset(raf, fileSize);
+            if (centralDirOffset < 32 || centralDirOffset > fileSize) {
+                return false;
+            }
+
+            // Read 24-byte footer immediately before ZIP Central Directory:
+            // [8-byte block size][16-byte magic "APK Sig Block 42"]
+            byte[] footerBytes = new byte[24];
+            raf.seek(centralDirOffset - 24);
+            raf.readFully(footerBytes);
+            ByteBuffer footer = ByteBuffer.wrap(footerBytes).order(ByteOrder.LITTLE_ENDIAN);
+
+            long blockSizeFooter = footer.getLong();
+            long magicLo = footer.getLong();
+            long magicHi = footer.getLong();
+
+            if (magicLo != APK_SIG_BLOCK_MAGIC_LO || magicHi != APK_SIG_BLOCK_MAGIC_HI) {
+                return false;
+            }
+            if (blockSizeFooter < 24 || blockSizeFooter > centralDirOffset - 8) {
+                return false;
+            }
+
+            long blockStart = centralDirOffset - blockSizeFooter - 8;
+            if (blockStart < 0) {
+                return false;
+            }
+
+            byte[] headerSizeBytes = new byte[8];
+            raf.seek(blockStart);
+            raf.readFully(headerSizeBytes);
+            long blockSizeHeader = ByteBuffer.wrap(headerSizeBytes).order(ByteOrder.LITTLE_ENDIAN).getLong();
+            if (blockSizeHeader != blockSizeFooter) {
+                return false;
+            }
+
+            long pairsEnd = centralDirOffset - 24;
+            long cursor = blockStart + 8;
+            byte[] pairHeaderBytes = new byte[12];
+
+            while (cursor + 12 <= pairsEnd) {
+                raf.seek(cursor);
+                raf.readFully(pairHeaderBytes);
+                ByteBuffer pairHeader = ByteBuffer.wrap(pairHeaderBytes).order(ByteOrder.LITTLE_ENDIAN);
+
+                long pairLen = pairHeader.getLong();
+                int blockId = pairHeader.getInt();
+
+                if (pairLen < 4 || pairLen > (pairsEnd - (cursor + 8))) {
+                    break;
+                }
+                if (blockId == APK_SIG_SCHEME_V32_BLOCK_ID) {
+                    return true;
+                }
+                cursor += 8 + pairLen;
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Unable to inspect APK Signing Block for " + packageInfo.packageName, e);
+        }
+        return false;
+    }
+
+    private static long findZipCentralDirOffset(@NonNull RandomAccessFile raf, long fileSize) throws IOException {
+        int maxSearch = (int) Math.min(fileSize, ZIP_EOCD_MIN_SIZE + ZIP_EOCD_MAX_COMMENT);
+        byte[] tail = new byte[maxSearch];
+        raf.seek(fileSize - maxSearch);
+        raf.readFully(tail);
+
+        ByteBuffer buf = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = maxSearch - ZIP_EOCD_MIN_SIZE; i >= 0; i--) {
+            if (buf.getInt(i) == ZIP_EOCD_MAGIC) {
+                int commentLength = buf.getShort(i + 20) & 0xFFFF;
+                if (i + ZIP_EOCD_MIN_SIZE + commentLength == maxSearch) {
+                    return buf.getInt(i + 16) & 0xFFFFFFFFL;
+                }
+            }
+        }
+        return -1L;
+    }
+
+    private static final class ManifestInsights {
+        @Nullable Boolean enableOnBackInvokedCallback;
+        @Nullable Boolean resizeableActivity;
+        boolean explicitSaferIntentFlags;
+        boolean hasAppFunctionService;
+        final Set<String> appFunctionXmlFiles = new LinkedHashSet<>();
+    }
+
+    @NonNull
+    private ManifestInsights parseManifestInsights(@Nullable String apkPath) {
+        ManifestInsights insights = new ManifestInsights();
+
+        // API 35+: official PackageManager.parseAndroidManifest(File, Function)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && apkPath != null) {
+            File apkFile = new File(apkPath);
+            if (apkFile.isFile()) {
+                try {
+                    packageManager.parseAndroidManifest(apkFile, parser -> {
+                        readManifestXml(parser, insights);
+                        return Boolean.TRUE;
+                    });
+                    return insights;
+                } catch (Exception e) {
+                    Log.w(TAG, "parseAndroidManifest failed for " + packageInfo.packageName, e);
+                }
+            }
+        }
+
+        // Fallback (API 27-34 or if file-based parse failed): open binary AndroidManifest.xml via Resources
+        Resources appResources = getAppResources();
+        if (appResources != null) {
+            try (XmlResourceParser parser = appResources.getAssets().openXmlResourceParser("AndroidManifest.xml")) {
+                readManifestXml(parser, insights);
+            } catch (Exception e) {
+                Log.w(TAG, "Fallback manifest parse failed for " + packageInfo.packageName, e);
+            }
+        }
+
+        return insights;
+    }
+
+    private void readManifestXml(@NonNull XmlResourceParser parser, @NonNull ManifestInsights insights) {
+        try {
+            int eventType = parser.getEventType();
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                if (eventType == XmlPullParser.START_TAG) {
+                    String tag = parser.getName();
+                    if ("application".equals(tag)) {
+                        Boolean back = readOptionalBooleanAttr(parser, "enableOnBackInvokedCallback");
+                        if (back != null) {
+                            insights.enableOnBackInvokedCallback = back;
+                        }
+                        Boolean resizeable = readOptionalBooleanAttr(parser, "resizeableActivity");
+                        if (resizeable != null) {
+                            insights.resizeableActivity = resizeable;
+                        }
+                        Boolean enforceFilter = readOptionalBooleanAttr(parser, "enforceIntentFilter");
+                        if (Boolean.TRUE.equals(enforceFilter)) {
+                            insights.explicitSaferIntentFlags = true;
+                        }
+                    } else if ("activity".equals(tag) || "activity-alias".equals(tag)) {
+                        Boolean back = readOptionalBooleanAttr(parser, "enableOnBackInvokedCallback");
+                        if (Boolean.TRUE.equals(back) && insights.enableOnBackInvokedCallback == null) {
+                            insights.enableOnBackInvokedCallback = true;
+                        }
+                        Boolean resizeable = readOptionalBooleanAttr(parser, "resizeableActivity");
+                        if (resizeable != null && insights.resizeableActivity == null) {
+                            insights.resizeableActivity = resizeable;
+                        }
+                    } else if ("service".equals(tag)) {
+                        String permission = parser.getAttributeValue(ANDROID_NS, "permission");
+                        if (PERM_BIND_APP_FUNCTION_SERVICE.equals(permission)) {
+                            insights.hasAppFunctionService = true;
+                        }
+                    } else if ("property".equals(tag)) {
+                        String propName = parser.getAttributeValue(ANDROID_NS, "name");
+                        if (PROP_APP_FUNCTIONS_V2.equals(propName) || PROP_APP_FUNCTIONS_V1.equals(propName)) {
+                            insights.hasAppFunctionService = true;
+                            String value = parser.getAttributeValue(ANDROID_NS, "value");
+                            if (value != null && !value.trim().isEmpty()) {
+                                insights.appFunctionXmlFiles.add(value.trim());
+                            }
+                        }
+                    } else if ("intent-filter".equals(tag)) {
+                        Boolean enforceFilter = readOptionalBooleanAttr(parser, "enforceIntentFilter");
+                        if (Boolean.TRUE.equals(enforceFilter)) {
+                            insights.explicitSaferIntentFlags = true;
+                        }
+                    }
+                }
+                eventType = parser.next();
+            }
+        } catch (IOException | XmlPullParserException e) {
+            Log.w(TAG, "Error reading manifest XML for " + packageInfo.packageName, e);
+        }
+    }
+
+    @Nullable
+    private static Boolean readOptionalBooleanAttr(@NonNull XmlResourceParser parser, @NonNull String attrName) {
+        String raw = parser.getAttributeValue(ANDROID_NS, attrName);
+        if (raw == null) return null;
+        if ("true".equalsIgnoreCase(raw) || "1".equals(raw)) return Boolean.TRUE;
+        if ("false".equalsIgnoreCase(raw) || "0".equals(raw)) return Boolean.FALSE;
+        // Handle compiled boolean resource values (e.g. "-1" or "@resId")
+        int idx = -1;
+        for (int i = 0; i < parser.getAttributeCount(); i++) {
+            if (attrName.equals(parser.getAttributeName(i))) {
+                idx = i;
+                break;
+            }
+        }
+        return idx >= 0 ? parser.getAttributeBooleanValue(idx, false) : null;
+    }
+
+    private static final class AiAgentResult {
+        boolean isAiReady;
+        String summary = "";
+        final List<AppMetadata.AiFunctionInfo> functions = new ArrayList<>();
+    }
+
+    @NonNull
+    private AiAgentResult inspectAiAgentReadiness(@Nullable String apkPath,
+                                                  @NonNull ManifestInsights manifest) {
+        AiAgentResult result = new AiAgentResult();
+        Set<String> candidateXmlFiles = new LinkedHashSet<>(manifest.appFunctionXmlFiles);
+
+        if (manifest.hasAppFunctionService) {
+            result.isAiReady = true;
+        }
+
+        // Check declared services via PackageManager.getProperty() on API 31+
+        if (packageInfo.services != null) {
+            for (ServiceInfo service : packageInfo.services) {
+                if (service == null) continue;
+                if (PERM_BIND_APP_FUNCTION_SERVICE.equals(service.permission)) {
+                    result.isAiReady = true;
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ComponentName cn = new ComponentName(packageInfo.packageName, service.name);
+                    String v2Val = getServiceStringProperty(PROP_APP_FUNCTIONS_V2, cn);
+                    if (v2Val != null && !v2Val.isEmpty()) {
+                        result.isAiReady = true;
+                        candidateXmlFiles.add(v2Val);
+                    }
+                    String v1Val = getServiceStringProperty(PROP_APP_FUNCTIONS_V1, cn);
+                    if (v1Val != null && !v1Val.isEmpty()) {
+                        result.isAiReady = true;
+                        candidateXmlFiles.add(v1Val);
+                    }
+                }
+            }
+        }
+
+        // Inspect APK assets for declared or standard AppFunctions XML files
+        if (apkPath != null) {
+            File apkFile = new File(apkPath);
+            if (apkFile.isFile()) {
+                try (ZipFile zipFile = new ZipFile(apkFile)) {
+                    Set<String> entryPaths = new LinkedHashSet<>();
+                    for (String xmlName : candidateXmlFiles) {
+                        String normalized = xmlName.startsWith("assets/") ? xmlName : "assets/" + xmlName;
+                        if (zipFile.getEntry(normalized) != null) {
+                            entryPaths.add(normalized);
+                        }
+                    }
+
+                    // Standard generated XML names (Jetpack AppFunctions)
+                    if (entryPaths.isEmpty()) {
+                        String[] defaults = {"assets/app_functions_v2.xml", "assets/app_functions.xml"};
+                        for (String defPath : defaults) {
+                            if (zipFile.getEntry(defPath) != null) {
+                                entryPaths.add(defPath);
+                            }
+                        }
+                    }
+
+                    Set<String> seenIds = new LinkedHashSet<>();
+                    for (String entryPath : entryPaths) {
+                        ZipEntry entry = zipFile.getEntry(entryPath);
+                        if (entry == null) continue;
+                        try (InputStream is = zipFile.getInputStream(entry)) {
+                            parseAppFunctionsXml(is, result, seenIds);
+                        }
+                    }
+
+                    if (!result.functions.isEmpty()) {
+                        result.isAiReady = true;
+                    }
+                } catch (IOException e) {
+                    Log.w(TAG, "Unable to inspect AppFunctions XML for " + packageInfo.packageName, e);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    @Nullable
+    private String getServiceStringProperty(@NonNull String propertyName, @NonNull ComponentName componentName) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null;
+        try {
+            PackageManager.Property prop = packageManager.getProperty(propertyName, componentName);
+            return prop.isString() ? prop.getString() : null;
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            return null;
+        }
+    }
+
+    private void parseAppFunctionsXml(@NonNull InputStream inputStream,
+                                      @NonNull AiAgentResult result,
+                                      @NonNull Set<String> seenIds) {
+        try {
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            parser.setInput(inputStream, null);
+
+            int appFunctionDepth = -1;
+            String currentId = null;
+            String currentDescription = null;
+            String currentDisplayDesc = null;
+            String currentSchemaName = null;
+
+            int eventType = parser.getEventType();
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                if (eventType == XmlPullParser.START_TAG) {
+                    String tag = parser.getName();
+                    int depth = parser.getDepth();
+
+                    if ("appfunction".equalsIgnoreCase(tag)) {
+                        appFunctionDepth = depth;
+                        currentId = null;
+                        currentDescription = null;
+                        currentDisplayDesc = null;
+                        currentSchemaName = null;
+                    } else if (appFunctionDepth != -1 && depth == appFunctionDepth + 1) {
+                        if ("id".equalsIgnoreCase(tag)) {
+                            currentId = safeNextText(parser);
+                        } else if ("description".equalsIgnoreCase(tag)) {
+                            currentDescription = safeNextText(parser);
+                        } else if ("displayDescription".equalsIgnoreCase(tag)) {
+                            currentDisplayDesc = safeNextText(parser);
+                        } else if ("schemaName".equalsIgnoreCase(tag)) {
+                            currentSchemaName = safeNextText(parser);
+                        }
+                    } else if (appFunctionDepth == -1 && result.summary.isEmpty()
+                            && ("description".equalsIgnoreCase(tag)
+                            || "instructions".equalsIgnoreCase(tag)
+                            || "displayDescription".equalsIgnoreCase(tag))) {
+                        String text = safeNextText(parser);
+                        if (!text.isEmpty()) {
+                            result.summary = text;
+                        }
+                    }
+                } else if (eventType == XmlPullParser.END_TAG) {
+                    if ("appfunction".equalsIgnoreCase(parser.getName())
+                            && parser.getDepth() == appFunctionDepth) {
+                        if (currentId != null && !currentId.isEmpty() && seenIds.add(currentId)) {
+                            String displayName = formatFunctionDisplayName(currentId, currentSchemaName);
+                            String desc = (currentDisplayDesc != null && !currentDisplayDesc.isEmpty())
+                                    ? currentDisplayDesc
+                                    : (currentDescription != null ? currentDescription : "");
+                            result.functions.add(new AppMetadata.AiFunctionInfo(currentId, displayName, desc));
+                        }
+                        appFunctionDepth = -1;
+                    }
+                }
+                eventType = parser.next();
+            }
+        } catch (IOException | XmlPullParserException e) {
+            Log.w(TAG, "Failed parsing AppFunctions XML for " + packageInfo.packageName, e);
+        }
+    }
+
+    @NonNull
+    private static String safeNextText(@NonNull XmlPullParser parser) throws IOException, XmlPullParserException {
+        String text = parser.nextText();
+        return text != null ? text.trim() : "";
+    }
+
+    @NonNull
+    private static String formatFunctionDisplayName(@NonNull String id, @Nullable String schemaName) {
+        if (schemaName != null && !schemaName.trim().isEmpty()) {
+            return schemaName.trim();
+        }
+        int hashIdx = id.lastIndexOf('#');
+        if (hashIdx >= 0 && hashIdx < id.length() - 1) {
+            return id.substring(hashIdx + 1);
+        }
+        int dotIdx = id.lastIndexOf('.');
+        if (dotIdx >= 0 && dotIdx < id.length() - 1) {
+            return id.substring(dotIdx + 1);
+        }
+        return id;
+    }
+
+    @Nullable
+    private String resolveInspectableApkPath(@Nullable String apkAbsolutePath) {
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo != null && appInfo.publicSourceDir != null && new File(appInfo.publicSourceDir).isFile()) {
+            return appInfo.publicSourceDir;
+        }
+        if (appInfo != null && appInfo.sourceDir != null && new File(appInfo.sourceDir).isFile()) {
+            return appInfo.sourceDir;
+        }
+        if (apkAbsolutePath != null && !apkAbsolutePath.isEmpty() && new File(apkAbsolutePath).isFile()) {
+            return apkAbsolutePath;
+        }
+        return null;
     }
 
     @Nullable
@@ -391,7 +975,7 @@ public class AppDetailsManager {
         if (sourceDir != null && !sourceDir.isEmpty()) {
             return sourceDir;
         }
-        return apkAbsolutePath != null ? apkAbsolutePath : "NOT FOUND";
+        return (apkAbsolutePath != null && !apkAbsolutePath.isEmpty()) ? apkAbsolutePath : "NOT FOUND";
     }
 
     @NonNull
@@ -548,7 +1132,6 @@ public class AppDetailsManager {
         if (issuerDNString == null || issuerDNString.trim().isEmpty()) {
             return "";
         }
-        // Split on unescaped commas
         String[] pairs = issuerDNString.split("(?<!\\\\),");
         StringBuilder transformed = new StringBuilder();
 

@@ -191,7 +191,7 @@ public class AppDetailsActivity extends AppCompatActivity {
         }
 
         try {
-            int flags = Constants.packageManagerFlags;
+            long flags = Constants.packageManagerFlags;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 flags |= PackageManager.GET_SIGNING_CERTIFICATES;
             }
@@ -203,9 +203,23 @@ public class AppDetailsActivity extends AppCompatActivity {
                         ? bundleInfo.getPackageInfo()
                         : Utilities.getBundleApkPackageInfo(this, getPackageManager(), apkAbsolutePath);
             } else if (isApk && !isInstalled) {
-                info = getPackageManager().getPackageArchiveInfo(identifier, flags);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    info = getPackageManager().getPackageArchiveInfo(
+                            identifier, PackageManager.PackageInfoFlags.of(flags));
+                } else {
+                    info = getPackageManager().getPackageArchiveInfo(identifier, (int) flags);
+                }
             } else {
-                info = getPackageManager().getPackageInfo(identifier, flags);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    info = getPackageManager().getPackageInfo(
+                            identifier,
+                            PackageManager.PackageInfoFlags.of(flags | PackageManager.MATCH_ARCHIVED_PACKAGES));
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    info = getPackageManager().getPackageInfo(
+                            identifier, PackageManager.PackageInfoFlags.of(flags));
+                } else {
+                    info = getPackageManager().getPackageInfo(identifier, (int) flags);
+                }
             }
 
             // getPackageArchiveInfo leaves sourceDir/publicSourceDir null for uninstalled APKs
@@ -368,10 +382,12 @@ public class AppDetailsActivity extends AppCompatActivity {
             colors = String.format(Locale.ROOT, "#%08x\n#%08x", primary, secondary);
         }
 
-        return new AppMetadata(
+        AppMetadata metadata = new AppMetadata(
                 category, minSdk, targetSdk, installDt, updatedDt,
                 installSource, packageInfo.packageName, mainClass, theme, colors
         );
+        appDetailsManager.populatePlatformBadges(metadata, apkAbsolutePath, isInstalled);
+        return metadata;
     }
 
     private void updateDetailItem(int index, @NonNull StringCount value) {
