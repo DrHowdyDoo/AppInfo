@@ -59,6 +59,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <receiver
+            android:name=".util.ArchiveStatusReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

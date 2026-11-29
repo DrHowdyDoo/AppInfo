@@ -88,10 +88,8 @@ public class ShareBottomSheet extends BottomSheetDialogFragment implements View.
 
         if (id == R.id.btnWhy) {
             new MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("Why ? 🤔")
-                    .setMessage("When trying to share a split APK from your device, please note that it won't work on other devices. " +
-                            "Split APKs are tailored to specific device configurations. " +
-                            "To ensure compatibility, it's best to obtain the APK specifically meant for the recipient's device from trusted sources.")
+                    .setTitle("Why can't I share this APK?")
+                    .setMessage("This app is split into multiple files tailored specifically to your phone's hardware, screen, and language. Because it can't be installed as a single APK on another device, sharing is disabled for split apps. Share the Play Store link instead so others get the right version for their phone.")
                     .setPositiveButton("Ok", (dialog, which) -> dismiss())
                     .show();
         }

@@ -2,44 +2,51 @@
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/container"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="24dp"
+    android:clipChildren="false"
     android:clipToPadding="false"
     android:paddingBottom="8dp"
-    android:id="@+id/container"
     tools:ignore="hardCodedText,contentDescription">
 
-    <Button
-        android:id="@+id/btnInfo"
-        style="@style/Widget.App.IconButton"
+    <com.google.android.material.button.MaterialButtonGroup
+        android:id="@+id/actionButtonGroup"
+        style="@style/Widget.Material3Expressive.MaterialButtonGroup.Connected"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:contentDescription="Open this app's system info"
-        app:icon="@drawable/round_info_24"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toStartOf="@+id/guideline"
+        app:layout_constraintHorizontal_bias="0"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="parent">
 
-    <Button
-        android:id="@+id/btnShare"
-        style="@style/Widget.App.IconButton"
-        app:materialSizeOverlay="@style/SizeOverlay.Material3Expressive.Button.IconButton.Small.Wide"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:contentDescription="Share app playStore link"
-        app:icon="@drawable/round_share_24"
-        app:layout_constraintStart_toEndOf="@+id/btnInfo"
-        app:layout_constraintTop_toTopOf="parent" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInfo"
+            style="@style/Widget.App.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Open this app's system info"
+            app:icon="@drawable/round_info_24" />
 
-    <Button
-        android:id="@+id/btnPlayStore"
-        style="@style/Widget.App.IconButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:contentDescription="Open this app on playStore"
-        app:icon="@drawable/ic_playstore_24"
-        app:layout_constraintStart_toEndOf="@+id/btnShare"
-        app:layout_constraintTop_toTopOf="parent" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnShare"
+            style="@style/Widget.App.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Share app playStore link"
+            app:icon="@drawable/round_share_24" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPlayStore"
+            style="@style/Widget.App.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Open this app on playStore"
+            app:icon="@drawable/ic_playstore_24" />
+
+    </com.google.android.material.button.MaterialButtonGroup>
 
     <com.google.android.material.button.MaterialSplitButton
         android:id="@+id/splitBtn"
@@ -52,7 +59,7 @@
         app:layout_constraintStart_toStartOf="@+id/guideline"
         app:layout_constraintTop_toTopOf="parent">
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnExtractApk"
             style="?attr/materialSplitButtonLeadingFilledStyle"
             android:layout_width="wrap_content"
@@ -60,57 +67,30 @@
             android:text="Extract Apk"
             app:icon="@drawable/round_extract_24" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/expand_more_or_less_filled"
             style="?attr/materialSplitButtonIconFilledStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:contentDescription="More options"
             app:icon="@drawable/m3_split_button_chevron_avd" />
     </com.google.android.material.button.MaterialSplitButton>
-
-    <FrameLayout
-        android:id="@+id/containerSplitBtnOptions"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        app:layout_constraintEnd_toEndOf="@+id/splitBtn"
-        app:layout_constraintStart_toStartOf="@+id/splitBtn"
-        app:layout_constraintTop_toBottomOf="@+id/splitBtn">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnUninstallApp"
-            style="?attr/materialButtonTonalStyle"
-            app:shapeAppearance="@style/ShapeAppearance.Pill"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginEnd="6dp"
-            android:layout_gravity="start"
-            android:checkable="false"
-            android:text="Uninstall"
-            android:gravity="start"
-            android:visibility="gone"
-            app:icon="@drawable/baseline_delete_24"
-            app:iconTint="?colorError"
-            tools:visibility="visible" />
-
-    </FrameLayout>
 
 
     <com.google.android.material.loadingindicator.LoadingIndicator
         android:id="@+id/extractApkLoadingIndicator"
-        android:visibility="gone"
-        tools:visibility="visible"
         style="@style/Widget.Material3.LoadingIndicator.Contained"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:visibility="gone"
         app:containerHeight="40dp"
         app:containerWidth="40dp"
         app:indicatorSize="26dp"
         app:layout_constraintBottom_toBottomOf="@+id/splitBtn"
         app:layout_constraintEnd_toEndOf="@+id/splitBtn"
         app:layout_constraintStart_toStartOf="@+id/splitBtn"
-        app:layout_constraintTop_toTopOf="@+id/splitBtn" />
+        app:layout_constraintTop_toTopOf="@+id/splitBtn"
+        tools:visibility="visible" />
 
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guideline"
@@ -124,413 +104,378 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="splitBtn,btnInfo" />
+        app:constraint_referenced_ids="splitBtn,actionButtonGroup" />
 
     <TextView
         android:id="@+id/tvMetadataTitle"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="42dp"
         android:text="App metadata"
         android:textAppearance="?textAppearanceTitleMedium"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/barrier" />
 
-
-    <GridLayout
+    <!-- Replaced GridLayout with vertical LinearLayout of equal-height 2-column rows -->
+    <LinearLayout
         android:id="@+id/app_metadata_grid_layout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical"
+        android:paddingBottom="8dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tvMetadataTitle"
-        android:useDefaultMargins="false"
-        android:columnCount="3"
-        android:rowCount="6"
-        android:orientation="horizontal"
-        android:layout_marginTop="24dp"
-        android:clipToPadding="false"
-        android:paddingBottom="8dp">
+        app:layout_constraintTop_toBottomOf="@id/tvMetadataTitle">
 
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardCategory"
-            android:layout_columnWeight="1"
-            android:layout_row="0"
-            android:layout_column="0"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
+        <!-- Row 1: Category & Source -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/round_category_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardCategory"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvCategoryTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Category"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/round_category_24" />
 
-                    <TextView
-                        android:id="@+id/tvCategoryValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="Undefined \nUndefined" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvCategoryTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Category"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvCategoryValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="Undefined \nUndefined" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
-
-        <Space
-            android:layout_row="0"
-            android:layout_column="1"
-            android:layout_gravity="fill_vertical"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            />
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSource"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_row="0"
-            android:layout_column="2"
-            android:layout_columnWeight="1"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/ic_playstore_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSource"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvSourceTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Source"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/ic_playstore_24" />
 
-                    <TextView
-                        android:id="@+id/tvSourceValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="Undefined" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvSourceTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Source"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvSourceValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="Undefined" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
 
-        <Space
-            android:layout_row="1"
-            android:layout_column="0"
-            android:layout_gravity="fill_horizontal"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            />
+        <!-- Row 2: Installed On & Last Updated On -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:baselineAligned="false"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="horizontal">
 
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardInstalledDt"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_columnWeight="1"
-            android:layout_row="2"
-            android:layout_column="0"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/round_calendar_today_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardInstalledDt"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvInstalledDtTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Installed On"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/round_calendar_today_24" />
 
-                    <TextView
-                        android:id="@+id/tvInstalledDtValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="30-May-2023" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvInstalledDtTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Installed On"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvInstalledDtValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="30-May-2023" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
-
-        <Space
-            android:layout_row="2"
-            android:layout_column="1"
-            android:layout_gravity="fill_vertical"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            />
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardUpdatedDt"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_columnWeight="1"
-            android:layout_row="2"
-            android:layout_column="2"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/round_update_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardUpdatedDt"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvUpdatedDtTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Last Updated On"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/round_update_24" />
 
-                    <TextView
-                        android:id="@+id/tvUpdatedDtValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="30-May-2023" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvUpdatedDtTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Last Updated On"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvUpdatedDtValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="30-May-2023" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
 
-        <Space
-            android:layout_row="3"
-            android:layout_column="0"
-            android:layout_gravity="fill_horizontal"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            />
+        <!-- Row 3: MinSDK & TargetSDK -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:baselineAligned="false"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="horizontal">
 
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardMinSdk"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_columnWeight="1"
-            android:layout_row="4"
-            android:layout_column="0"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/round_android_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardMinSdk"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvMinSdkTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="MinSDK"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/round_android_24" />
 
-                    <TextView
-                        android:id="@+id/tvMinSdkValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="API 27 \nAndroid 8.0 Oreo" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvMinSdkTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="MinSDK"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvMinSdkValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="API 27 \nAndroid 8.0 Oreo" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
-
-        <Space
-            android:layout_row="4"
-            android:layout_column="1"
-            android:layout_gravity="fill_vertical"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            />
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardTargetSdk"
-            style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_row="4"
-            android:layout_column="2"
-            android:layout_columnWeight="1"
-            android:layout_width="0dp"
-            android:layout_gravity="fill"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:src="@drawable/round_android_24" />
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardTargetSdk"
+                style="@style/Widget.App.CardView.Elevated.Round"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                    android:paddingVertical="@dimen/pill_margin_vertical">
 
-                    <TextView
-                        android:id="@+id/tvTargetSdkTitle"
+                    <ImageView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TargetSDK"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+                        android:src="@drawable/round_android_24" />
 
-                    <TextView
-                        android:id="@+id/tvTargetSdkValue"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
-                        android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        tools:text="API 33 \nAndroid 13 \nTIRAMISU" />
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvTargetSdkTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="TargetSDK"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
+
+                        <TextView
+                            android:id="@+id/tvTargetSdkValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
+                            tools:text="API 33 \nAndroid 13 \nTIRAMISU" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
 
-
-    </GridLayout>
+    </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardPackageName"
         style="@style/Widget.App.CardView.Elevated.Round"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/app_metadata_grid_layout">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-            android:layout_marginVertical="@dimen/pill_margin_vertical"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/pill_margin_horizontal"
+            android:paddingVertical="@dimen/pill_margin_vertical">
 
             <ImageView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical|start"
                 android:src="@drawable/round_folder_zip_24" />
 
             <LinearLayout
@@ -542,17 +487,16 @@
 
                 <TextView
                     android:id="@+id/tvPackageNameTitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Package name"
                     android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
 
                 <TextView
                     android:id="@+id/tvPackageNameValue"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                    android:textIsSelectable="true"
                     tools:text="com.drhowdydoo.appinfo" />
 
             </LinearLayout>
@@ -564,24 +508,24 @@
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardMainClass"
         style="@style/Widget.App.CardView.Elevated.Round"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/cardPackageName">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-            android:layout_marginVertical="@dimen/pill_margin_vertical"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/pill_margin_horizontal"
+            android:paddingVertical="@dimen/pill_margin_vertical">
 
             <ImageView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical|start"
                 android:src="@drawable/round_insert_drive_file_24" />
 
             <LinearLayout
@@ -593,16 +537,15 @@
 
                 <TextView
                     android:id="@+id/tvMainClassTitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Main class"
                     android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
 
                 <TextView
                     android:id="@+id/tvMainClassValue"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textIsSelectable="true"
                     android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
                     tools:text="com.drhowdydoo.appinfo.MainActivity" />
 
@@ -612,38 +555,40 @@
 
     </com.google.android.material.card.MaterialCardView>
 
-    <GridLayout
+    <!-- Replaced GridLayout (which had invalid layout_rowWeight="1" inside wrap_content) -->
+    <LinearLayout
         android:id="@+id/theme_color_grid_layout"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:columnCount="2"
-        android:rowCount="1"
         android:layout_marginTop="8dp"
+        android:baselineAligned="false"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="horizontal"
+        android:paddingBottom="2dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/cardMainClass">
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardTheme"
             style="@style/Widget.App.CardView.Elevated.Round"
             android:layout_width="0dp"
-            android:layout_columnWeight="1"
-            android:layout_rowWeight="1"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="2dp"
-            android:layout_marginEnd="4dp">
+            android:layout_height="match_parent"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                android:paddingVertical="@dimen/pill_margin_vertical">
 
                 <ImageView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
                     android:src="@drawable/outline_palette_24" />
 
                 <LinearLayout
@@ -655,16 +600,15 @@
 
                     <TextView
                         android:id="@+id/tvThemeTitle"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Theme"
                         android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
 
                     <TextView
                         android:id="@+id/tvThemeValue"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textIsSelectable="true"
                         android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
                         tools:text="Theme.youtube.Dynamic" />
 
@@ -677,26 +621,22 @@
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardColor"
             style="@style/Widget.App.CardView.Elevated.Round"
-            android:layout_marginBottom="2dp"
             android:layout_width="0dp"
-            android:layout_columnWeight="1"
-            android:layout_rowWeight="1"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp">
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-                android:layout_marginVertical="@dimen/pill_margin_vertical"
-                android:gravity="center"
-                android:orientation="horizontal">
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/pill_margin_horizontal"
+                android:paddingVertical="@dimen/pill_margin_vertical">
 
                 <ImageView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
                     android:src="@drawable/baseline_colorize_24" />
 
                 <LinearLayout
@@ -708,17 +648,16 @@
 
                     <TextView
                         android:id="@+id/tvColorTitle"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Primary colors"
                         android:textAppearance="@style/App.TextAppearance.AppDetails.Title" />
 
                     <TextView
                         android:id="@+id/tvColorValue"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textAppearance="@style/App.TextAppearance.AppDetails.Body"
-                        android:textIsSelectable="true"
                         tools:text="Theme.AppInfo.Base" />
 
                 </LinearLayout>
@@ -727,26 +666,28 @@
 
         </com.google.android.material.card.MaterialCardView>
 
-    </GridLayout>
+    </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardPlatformBadges"
         style="?attr/materialCardViewElevatedStyle"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="2dp"
-        app:cardCornerRadius="32dp"
         android:visibility="gone"
+        app:cardCornerRadius="32dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/theme_color_grid_layout"
         tools:visibility="visible">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/pill_margin_horizontal"
-            android:layout_marginVertical="@dimen/pill_margin_vertical"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/pill_margin_horizontal"
+            android:paddingVertical="@dimen/pill_margin_vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -780,6 +721,5 @@
         </LinearLayout>
 
     </com.google.android.material.card.MaterialCardView>
-
 
 </androidx.constraintlayout.widget.ConstraintLayout>

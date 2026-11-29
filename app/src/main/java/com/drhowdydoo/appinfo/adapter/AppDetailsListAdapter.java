@@ -1,26 +1,36 @@
 package com.drhowdydoo.appinfo.adapter;
 
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.text.TextUtils;
 import android.transition.AutoTransition;
 import android.transition.ChangeBounds;
-import android.transition.Slide;
 import android.transition.TransitionManager;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -28,6 +38,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.drhowdydoo.appinfo.AppDetailsActivity;
@@ -39,6 +52,7 @@ import com.drhowdydoo.appinfo.model.AppDetailItem;
 import com.drhowdydoo.appinfo.model.AppMetadata;
 import com.drhowdydoo.appinfo.util.ApkExtractor;
 import com.drhowdydoo.appinfo.util.AppDetailsManager;
+import com.drhowdydoo.appinfo.util.ArchiveStatusReceiver;
 import com.drhowdydoo.appinfo.util.Constants;
 import com.drhowdydoo.appinfo.util.Utilities;
 import com.google.android.material.button.MaterialButton;
@@ -49,8 +63,11 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.loadingindicator.LoadingIndicator;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.shape.RelativeCornerSize;
+import com.google.android.material.shape.ShapeAppearanceModel;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -80,6 +97,7 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
 
     private boolean isExtractingApk = false;
     private boolean isExtractingFonts = false;
+    private PopupWindow activeSplitMenuPopup;
 
     public AppDetailsListAdapter(List<Object> appDetails,
                                  Context context,
@@ -231,11 +249,60 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
         );
 
         holder.gridBinding.btnInfo.setEnabled(isInstalled);
-        holder.gridBinding.splitBtn.setEnabled(!isApk && !appMetadata.isArchived());
+        holder.gridBinding.btnExtractApk.setEnabled(!isApk && !appMetadata.isArchived());
+        holder.gridBinding.expandMoreOrLessFilled.setEnabled(packageInfo != null);
         holder.gridBinding.splitBtn.setVisibility(isExtractingApk ? View.INVISIBLE : View.VISIBLE);
         holder.gridBinding.extractApkLoadingIndicator.setVisibility(isExtractingApk ? View.VISIBLE : View.INVISIBLE);
 
-        setUpClickListeners(holder);
+        setUpClickListeners(holder, appMetadata);
+        setUpCopyListeners(holder);
+    }
+
+    private void setUpCopyListeners(@NonNull HeaderViewHolder holder) {
+        var b = holder.gridBinding;
+        attachCopyListener(b.cardCategory, "Category", b.tvCategoryValue);
+        attachCopyListener(b.cardSource, "Source", b.tvSourceValue);
+        attachCopyListener(b.cardInstalledDt, "Installed On", b.tvInstalledDtValue);
+        attachCopyListener(b.cardUpdatedDt, "Last Updated On", b.tvUpdatedDtValue);
+        attachCopyListener(b.cardMinSdk, "MinSDK", b.tvMinSdkValue);
+        attachCopyListener(b.cardTargetSdk, "TargetSDK", b.tvTargetSdkValue);
+        attachCopyListener(b.cardPackageName, "Package name", b.tvPackageNameValue);
+        attachCopyListener(b.cardMainClass, "Main class", b.tvMainClassValue);
+        attachCopyListener(b.cardTheme, "Theme", b.tvThemeValue);
+        attachCopyListener(b.cardColor, "Primary colors", b.tvColorValue);
+    }
+
+    private void attachCopyListener(
+            @NonNull View card,
+            @NonNull String label,
+            @NonNull TextView valueView
+    ) {
+        card.setOnLongClickListener(v -> {
+            CharSequence rawText = valueView.getText();
+            if (TextUtils.isEmpty(rawText)) {
+                return false;
+            }
+
+            String textToCopy = rawText.toString().trim();
+            if (textToCopy.isEmpty()) {
+                return false;
+            }
+
+            Context ctx = v.getContext();
+            ClipboardManager clipboard =
+                    (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                return false;
+            }
+
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, textToCopy));
+
+            // Android 13+ (API 33) automatically displays a system clipboard confirmation sheet
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                Toast.makeText(ctx, label + " copied", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
     }
 
     private void bindMetadataBadges(@NonNull MaterialCardView badgesCard,
@@ -423,41 +490,104 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
     }
 
     private void showAiFunctionsDialog(@NonNull AppMetadata metadata) {
-        StringBuilder body = new StringBuilder();
-        if (!metadata.getAiSummary().isEmpty()) {
-            body.append(metadata.getAiSummary()).append("\n\n");
+        LayoutInflater inflater = LayoutInflater.from(context);
+        View dialogView = inflater.inflate(R.layout.dialog_ai_functions, null);
+
+        // 1. Summary callout
+        View summaryCard = dialogView.findViewById(R.id.card_ai_summary);
+        TextView tvSummary = dialogView.findViewById(R.id.tv_ai_summary);
+        if (!TextUtils.isEmpty(metadata.getAiSummary())) {
+            tvSummary.setText(metadata.getAiSummary());
+            summaryCard.setVisibility(View.VISIBLE);
         }
 
+        // 2. Exposed functions list or empty state
         List<AppMetadata.AiFunctionInfo> functions = metadata.getAiFunctions();
+        View headerLayout = dialogView.findViewById(R.id.layout_functions_header);
+        TextView tvCount = dialogView.findViewById(R.id.tv_functions_count);
+        LinearLayout functionsContainer = dialogView.findViewById(R.id.container_ai_functions);
+        View emptyStateCard = dialogView.findViewById(R.id.card_empty_state);
+
         if (functions.isEmpty()) {
-            body.append("This app declares an AppFunctionService for on-device AI agents (such as Gemini), ")
-                    .append("but no static XML function schema was embedded in the base APK.");
+            emptyStateCard.setVisibility(View.VISIBLE);
         } else {
-            body.append("Exposed AI Functions (").append(functions.size()).append("):\n\n");
-            for (int i = 0; i < functions.size(); i++) {
+            headerLayout.setVisibility(View.VISIBLE);
+            tvCount.setText(String.valueOf(functions.size()));
+
+            int total = functions.size();
+            int itemGapPx = Math.round(dpToPx(3f));
+
+            for (int i = 0; i < total; i++) {
                 AppMetadata.AiFunctionInfo fn = functions.get(i);
-                body.append(i + 1).append(". ").append(fn.getDisplayName()).append('\n');
-                if (!fn.getDescription().isEmpty()) {
-                    body.append("   ").append(fn.getDescription()).append('\n');
+                MaterialCardView itemCard = (MaterialCardView) inflater.inflate(
+                        R.layout.item_ai_function, functionsContainer, false);
+
+                applySegmentedCardShape(itemCard, i, total);
+
+                TextView tvIndex = itemCard.findViewById(R.id.tv_fn_index);
+                TextView tvName = itemCard.findViewById(R.id.tv_fn_name);
+                TextView tvDesc = itemCard.findViewById(R.id.tv_fn_description);
+                View idCard = itemCard.findViewById(R.id.card_fn_id);
+                TextView tvId = itemCard.findViewById(R.id.tv_fn_id);
+
+                tvIndex.setText(String.valueOf(i + 1));
+                tvName.setText(fn.getDisplayName());
+
+                if (!TextUtils.isEmpty(fn.getDescription())) {
+                    tvDesc.setText(fn.getDescription());
+                    tvDesc.setVisibility(View.VISIBLE);
                 }
-                if (!fn.getId().equals(fn.getDisplayName())) {
-                    body.append("   ID: ").append(fn.getId()).append('\n');
+
+                if (!TextUtils.isEmpty(fn.getId()) && !fn.getId().equals(fn.getDisplayName())) {
+                    tvId.setText(fn.getId());
+                    idCard.setVisibility(View.VISIBLE);
                 }
-                if (i < functions.size() - 1) {
-                    body.append('\n');
-                }
+
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) itemCard.getLayoutParams();
+                lp.bottomMargin = (i < total - 1) ? itemGapPx : 0;
+                itemCard.setLayoutParams(lp);
+
+                functionsContainer.addView(itemCard);
             }
         }
 
         new MaterialAlertDialogBuilder(context)
-                .setIcon(R.drawable.outline_stars_24)
-                .setTitle("AI Agent Readiness (AppFunctions)")
-                .setMessage(body.toString().trim())
+                .setView(dialogView)
                 .setPositiveButton("Close", (dialog, which) -> dialog.dismiss())
                 .show();
     }
 
-    private void setUpClickListeners(@NonNull HeaderViewHolder holder) {
+    /**
+     * Applies Material 3 Expressive segmented corners:
+     * - Outer ends (first top / last bottom / single item): 20dp
+     * - Inner adjacent edges: 4dp
+     */
+    private void applySegmentedCardShape(@NonNull MaterialCardView card, int index, int total) {
+        float outer = dpToPx(20f);
+        float inner = dpToPx(4f);
+
+        float topRadius = (index == 0) ? outer : inner;
+        float bottomRadius = (index == total - 1) ? outer : inner;
+
+        ShapeAppearanceModel shapeModel = ShapeAppearanceModel.builder()
+                .setTopLeftCorner(CornerFamily.ROUNDED, topRadius)
+                .setTopRightCorner(CornerFamily.ROUNDED, topRadius)
+                .setBottomLeftCorner(CornerFamily.ROUNDED, bottomRadius)
+                .setBottomRightCorner(CornerFamily.ROUNDED, bottomRadius)
+                .build();
+
+        card.setShapeAppearanceModel(shapeModel);
+    }
+
+    private float dpToPx(float dp) {
+        return TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                dp,
+                context.getResources().getDisplayMetrics()
+        );
+    }
+
+    private void setUpClickListeners(@NonNull HeaderViewHolder holder, @NonNull AppMetadata appMetadata) {
         if (!(context instanceof AppDetailsActivity)) return;
         AppDetailsActivity activity = (AppDetailsActivity) context;
 
@@ -524,29 +654,224 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
             );
         });
 
-        holder.gridBinding.expandMoreOrLessFilled.setOnClickListener(v -> {
-            int nextVisibility = holder.gridBinding.btnUninstallApp.getVisibility() == View.VISIBLE
-                    ? View.INVISIBLE
-                    : View.VISIBLE;
-            TransitionManager.beginDelayedTransition(
-                    holder.gridBinding.containerSplitBtnOptions,
-                    new Slide(Gravity.TOP)
-            );
-            holder.gridBinding.btnUninstallApp.setVisibility(nextVisibility);
-        });
-
-        holder.gridBinding.btnUninstallApp.setOnClickListener(v -> {
-            if (packageInfo == null) return;
-            @SuppressWarnings("deprecation")
-            Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
-            intent.setData(Uri.parse("package:" + packageInfo.packageName));
-            intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
-            try {
-                activityResultLauncher.launch(intent);
-            } catch (ActivityNotFoundException e) {
-                Toast.makeText(context, "Unable to launch uninstaller", Toast.LENGTH_SHORT).show();
+        MaterialButton expandBtn = (MaterialButton) holder.gridBinding.expandMoreOrLessFilled;
+        expandBtn.clearOnCheckedChangeListeners();
+        expandBtn.setChecked(false);
+        expandBtn.addOnCheckedChangeListener((button, isChecked) -> {
+            if (isChecked) {
+                showFloatingPillMenu(holder.gridBinding.splitBtn, button, appMetadata);
+            } else {
+                dismissActivePopup();
             }
         });
+    }
+
+    private void showFloatingPillMenu(@NonNull View anchor, @NonNull MaterialButton toggleButton, @NonNull AppMetadata appMetadata) {
+        dismissActivePopup();
+
+        LayoutInflater inflater = LayoutInflater.from(context);
+        View contentView = inflater.inflate(R.layout.popup_split_btn_pills, null);
+
+        MaterialButton pillLaunch = contentView.findViewById(R.id.pillLaunchApp);
+        MaterialButton pillUninstall = contentView.findViewById(R.id.pillUninstallApp);
+        MaterialButton pillArchive = contentView.findViewById(R.id.pillArchiveApp);
+
+        boolean canArchive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                && isInstalled
+                && packageInfo != null
+                && !appMetadata.isArchived()
+                && appMetadata.isArchivable();
+
+        pillArchive.setVisibility(canArchive ? View.VISIBLE : View.GONE);
+
+        // 1. Configure visibility per option
+        Intent launchIntent = (isInstalled && packageInfo != null)
+                ? context.getPackageManager().getLaunchIntentForPackage(packageInfo.packageName)
+                : null;
+        pillLaunch.setVisibility(launchIntent != null ? View.VISIBLE : View.GONE);
+
+        pillUninstall.setVisibility((isInstalled && packageInfo != null) ? View.VISIBLE : View.GONE);
+
+        // Collect visible pills and remove top margin on the first visible one
+        List<View> visiblePills = new ArrayList<>();
+        for (View pill : new View[]{pillLaunch, pillArchive, pillUninstall}) {
+            if (pill.getVisibility() == View.VISIBLE) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
+                lp.topMargin = visiblePills.isEmpty() ? 0 : Math.round(dpToPx(6f));
+                pill.setLayoutParams(lp);
+                visiblePills.add(pill);
+            }
+        }
+
+        if (visiblePills.isEmpty()) {
+            toggleButton.setChecked(false);
+            return;
+        }
+
+        // 2. Build the transparent PopupWindow
+        PopupWindow popupWindow = new PopupWindow(
+                contentView,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                true
+        );
+        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popupWindow.setOutsideTouchable(true);
+        popupWindow.setElevation(0f); // Individual pills render their own elevation shadows
+        popupWindow.setAnimationStyle(0); // Handled by our per-pill SpringAnimations
+
+        // 3. Wire pill actions
+        pillLaunch.setOnClickListener(v -> {
+            popupWindow.dismiss();
+            if (launchIntent != null) {
+                try {
+                    context.startActivity(launchIntent);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(context, "Unable to launch app", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        pillArchive.setOnClickListener(v -> {
+            popupWindow.dismiss();
+            requestArchiveApp();
+        });
+
+        pillUninstall.setOnClickListener(v -> {
+            popupWindow.dismiss();
+            uninstallApp();
+        });
+
+        popupWindow.setOnDismissListener(() -> {
+            if (activeSplitMenuPopup == popupWindow) {
+                activeSplitMenuPopup = null;
+            }
+            toggleButton.setChecked(false);
+        });
+
+        // 4. Pre-hide pills before showing so frame 1 doesn't flash before the spring starts
+        float startOffsetY = -dpToPx(14f);
+        for (View pill : visiblePills) {
+            pill.setAlpha(0f);
+            pill.setScaleX(0.78f);
+            pill.setScaleY(0.78f);
+            pill.setTranslationY(startOffsetY);
+        }
+
+        // 5. Measure & align the visible right edge of the pills flush with splitBtn's right edge
+        contentView.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        );
+        int measuredWidth = contentView.getMeasuredWidth();
+
+        int[] anchorLoc = new int[2];
+        anchor.getLocationInWindow(anchorLoc);
+
+        int x = (anchorLoc[0] + anchor.getWidth()) - measuredWidth + contentView.getPaddingEnd();
+        x = Math.max(Math.round(dpToPx(4f)), x); // Keep inside screen on compact 320dp viewports
+
+        int y = (anchorLoc[1] + anchor.getHeight()) + Math.round(dpToPx(8f)) - contentView.getPaddingTop();
+
+        activeSplitMenuPopup = popupWindow;
+        popupWindow.showAtLocation(anchor, Gravity.TOP | Gravity.START, x, y);
+        applyDimBackdrop(popupWindow, 0.25f);
+
+        // 6. Cascade pills in with M3 Expressive spring physics
+        contentView.post(() -> animatePillsIn(visiblePills));
+    }
+
+    private void requestArchiveApp() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || packageInfo == null) {
+            return;
+        }
+
+        Intent callbackIntent = new Intent(context, ArchiveStatusReceiver.class);
+        PendingIntent statusPendingIntent = PendingIntent.getBroadcast(
+                context,
+                1001,
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+        );
+
+        try {
+            context.getPackageManager()
+                    .getPackageInstaller()
+                    .requestArchive(packageInfo.packageName, statusPendingIntent.getIntentSender());
+        } catch (PackageManager.NameNotFoundException e) {
+            Toast.makeText(context, "App cannot be archived", Toast.LENGTH_SHORT).show();
+        } catch (SecurityException e) {
+            Log.e(TAG, "Archive permission denied", e);
+            Toast.makeText(context, "Archive permission not granted", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void animatePillsIn(@NonNull List<View> pills) {
+        final long staggerDelayMs = 35L;
+
+        for (int i = 0; i < pills.size(); i++) {
+            View pill = pills.get(i);
+            // Scale outward from the top-right corner directly beneath the chevron
+            pill.setPivotX(pill.getWidth());
+            pill.setPivotY(0f);
+
+            pill.postDelayed(() -> {
+                if (!pill.isAttachedToWindow()) return;
+
+                pill.animate()
+                        .alpha(1f)
+                        .setDuration(130L)
+                        .start();
+
+                startExpressiveSpring(pill, DynamicAnimation.SCALE_X, 1f);
+                startExpressiveSpring(pill, DynamicAnimation.SCALE_Y, 1f);
+                startExpressiveSpring(pill, DynamicAnimation.TRANSLATION_Y, 0f);
+            }, i * staggerDelayMs);
+        }
+    }
+
+    private void startExpressiveSpring(@NonNull View view,
+                                       @NonNull DynamicAnimation.ViewProperty property,
+                                       float finalValue) {
+        SpringAnimation anim = new SpringAnimation(view, property, finalValue);
+        SpringForce spring = new SpringForce(finalValue)
+                .setDampingRatio(0.68f) // Expressive subtle bounce
+                .setStiffness(550f);    // Snappy Material 3 spatial spring
+        anim.setSpring(spring);
+        anim.start();
+    }
+
+    private void applyDimBackdrop(@NonNull PopupWindow popupWindow, float dimAmount) {
+        View root = popupWindow.getContentView().getRootView();
+        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null || !(root.getLayoutParams() instanceof WindowManager.LayoutParams)) {
+            return;
+        }
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) root.getLayoutParams();
+        lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        lp.dimAmount = dimAmount;
+        wm.updateViewLayout(root, lp);
+    }
+
+    private void dismissActivePopup() {
+        if (activeSplitMenuPopup != null && activeSplitMenuPopup.isShowing()) {
+            activeSplitMenuPopup.dismiss();
+        }
+        activeSplitMenuPopup = null;
+    }
+
+
+    private void uninstallApp() {
+        if (packageInfo == null) return;
+        @SuppressWarnings("deprecation")
+        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
+        intent.setData(Uri.parse("package:" + packageInfo.packageName));
+        intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+        try {
+            activityResultLauncher.launch(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(context, "Unable to launch uninstaller", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void extractFont(int adapterPosition) {
@@ -596,6 +921,7 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
     }
 
     public void clearDisposables() {
+        dismissActivePopup();
         disposables.clear();
     }
 

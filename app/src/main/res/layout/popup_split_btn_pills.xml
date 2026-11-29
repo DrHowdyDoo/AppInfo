@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/pillStackContainer"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:gravity="end"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/pillLaunchApp"
+        style="?attr/materialButtonTonalStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:elevation="6dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minHeight="44dp"
+        android:paddingHorizontal="18dp"
+        android:text="Launch app"
+        app:icon="@drawable/round_open_in_new_24"
+        app:iconPadding="10dp"
+        app:iconSize="18dp"
+        app:shapeAppearance="@style/ShapeAppearance.Pill" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/pillArchiveApp"
+        style="?attr/materialButtonTonalStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:elevation="6dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minHeight="44dp"
+        android:paddingHorizontal="18dp"
+        android:text="Archive app"
+        app:icon="@drawable/outline_backup_24"
+        app:iconPadding="10dp"
+        app:iconSize="18dp"
+        app:shapeAppearance="@style/ShapeAppearance.Pill" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/pillUninstallApp"
+        style="?attr/materialButtonTonalStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:elevation="6dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minHeight="44dp"
+        android:paddingHorizontal="18dp"
+        android:text="Uninstall"
+        android:textColor="?attr/colorOnErrorContainer"
+        app:backgroundTint="?attr/colorErrorContainer"
+        app:icon="@drawable/baseline_delete_24"
+        app:iconPadding="10dp"
+        app:iconSize="18dp"
+        app:iconTint="?attr/colorOnErrorContainer"
+        app:rippleColor="?attr/colorError"
+        app:shapeAppearance="@style/ShapeAppearance.Pill" />
+
+</LinearLayout>

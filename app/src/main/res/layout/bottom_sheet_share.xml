@@ -12,8 +12,8 @@
         android:id="@+id/tvDividerText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="@string/or"
         android:fontFamily="@font/lexend_deca"
+        android:text="@string/or"
         android:textAppearance="?textAppearanceLabelLarge"
         app:layout_constraintBottom_toBottomOf="@+id/btnShareLink"
         app:layout_constraintEnd_toStartOf="@+id/btnShareApk"
@@ -35,22 +35,28 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="8dp"
-        app:layout_constraintVertical_bias="0.6"
         app:layout_constraintBottom_toBottomOf="@+id/tvDividerText"
-        app:layout_constraintStart_toEndOf="@+id/tvDividerText"
         app:layout_constraintEnd_toStartOf="@+id/btnShareApk"
-        app:layout_constraintTop_toTopOf="@+id/tvDividerText" />
+        app:layout_constraintStart_toEndOf="@+id/tvDividerText"
+        app:layout_constraintTop_toTopOf="@+id/tvDividerText"
+        app:layout_constraintVertical_bias="0.6" />
 
     <Button
         android:id="@+id/btnShareLink"
         style="?materialIconButtonFilledTonalStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        app:materialSizeOverlay="@style/SizeOverlay.Material3Expressive.Button.IconButton.Large"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:background="@drawable/bg_btn_cookie_6_sided"
         android:contentDescription="@string/share_playstore_link"
-        app:iconSize="32dp"
-        app:icon="@drawable/round_link_24"
         android:gravity="center"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        app:backgroundTint="@null"
+        app:icon="@drawable/round_link_24"
+        app:iconGravity="textStart"
+        app:iconPadding="0dp"
+        app:iconSize="32dp"
         app:layout_constraintEnd_toStartOf="@+id/guideline2"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
@@ -59,13 +65,13 @@
         android:id="@+id/tvShareLink"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        app:layout_constrainedWidth="true"
         android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
         android:fontFamily="@font/lexend_deca"
         android:gravity="center"
         android:text="@string/share_playstore_link"
         android:textAppearance="?textAppearanceLabelLarge"
+        app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toStartOf="@+id/guideline2"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/btnShareLink" />
@@ -73,14 +79,19 @@
     <Button
         android:id="@+id/btnShareApk"
         style="?materialIconButtonFilledTonalStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:background="@drawable/bg_btn_cookie_4_sided"
         android:contentDescription="@string/share_apk"
-        app:iconSize="26dp"
-        android:layout_marginTop="3dp"
-        app:materialSizeOverlay="@style/SizeOverlay.Material3Expressive.Button.IconButton.Large"
+        android:gravity="center"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        app:backgroundTint="@null"
         app:icon="@drawable/apk_file"
+        app:iconGravity="textStart"
+        app:iconPadding="0dp"
+        app:iconSize="26dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@+id/guideline2"
         app:layout_constraintTop_toTopOf="parent" />
@@ -89,13 +100,13 @@
         android:id="@+id/tvShareApk"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="11dp"
         android:layout_marginHorizontal="12dp"
-        app:layout_constrainedWidth="true"
+        android:layout_marginTop="8dp"
         android:fontFamily="@font/lexend_deca"
         android:gravity="center"
         android:text="@string/share_apk"
         android:textAppearance="?textAppearanceLabelLarge"
+        app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@+id/guideline2"
         app:layout_constraintTop_toBottomOf="@+id/btnShareApk" />
@@ -105,13 +116,12 @@
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:visibility="gone"
-        tools:visibility="visible"
         android:text="@string/why"
+        android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@+id/guideline2"
-        app:layout_constraintTop_toBottomOf="@+id/tvShareApk" />
-
+        app:layout_constraintTop_toBottomOf="@+id/tvShareApk"
+        tools:visibility="visible" />
 
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guideline2"
@@ -119,6 +129,5 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         app:layout_constraintGuide_percent="0.5" />
-
 
 </androidx.constraintlayout.widget.ConstraintLayout>
