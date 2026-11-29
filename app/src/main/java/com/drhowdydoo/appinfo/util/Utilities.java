@@ -119,16 +119,6 @@ public class Utilities {
         inputStream.close();
     }
 
-    public static void extractFile(ZipInputStream zipIn, String destinationPath) throws IOException {
-        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(destinationPath))) {
-            byte[] bytesIn = new byte[4096];
-            int read;
-            while ((read = zipIn.read(bytesIn)) != -1) {
-                bos.write(bytesIn, 0, read);
-            }
-        }
-    }
-
     public static File extractToTempFile(ZipFile zipFile, ZipEntry entry, Context context) throws IOException {
         File tempFile = File.createTempFile(getNameWithoutExtension(entry.getName()), getExtension(entry.getName()), context.getCacheDir());
 
@@ -187,46 +177,6 @@ public class Utilities {
     public static boolean isSplitApk(String fileName){
         if (fileName == null) return false;
         return fileName.startsWith("split_") || fileName.startsWith("config.");
-    }
-
-    public static boolean isInstalled(String packageName, PackageManager packageManager) {
-        try {
-            packageManager.getPackageInfo(packageName, PackageManager.GET_META_DATA);
-            return true;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
-    }
-
-
-    public static Bitmap getBitmapFromDrawable(Drawable drawable) {
-        if (drawable == null) return null;
-
-        try {
-            // If already a BitmapDrawable, just return its bitmap
-            if (drawable instanceof BitmapDrawable) {
-                Bitmap bitmap = ((BitmapDrawable) drawable).getBitmap();
-                if (bitmap != null) return bitmap;
-            }
-
-            // Otherwise, render drawable into a bitmap
-            int width = drawable.getIntrinsicWidth();
-            int height = drawable.getIntrinsicHeight();
-
-            // fallback size if drawable has no intrinsic size (some vectors/adaptive icons)
-            if (width <= 0) width = 128;
-            if (height <= 0) height = 128;
-
-            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
-            drawable.draw(canvas);
-
-            return bitmap;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return null;
-        }
     }
 
 

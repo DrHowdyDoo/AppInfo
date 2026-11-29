@@ -3,18 +3,31 @@ package com.drhowdydoo.appinfo;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.ImageView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -23,6 +36,14 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.drhowdydoo.appinfo.adapter.AppDetailsListAdapter;
@@ -36,6 +57,8 @@ import com.drhowdydoo.appinfo.util.AppDetailsManager;
 import com.drhowdydoo.appinfo.util.Constants;
 import com.drhowdydoo.appinfo.util.Utilities;
 import com.google.android.material.appbar.CollapsingToolbarLayout;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -79,6 +102,10 @@ public class AppDetailsActivity extends AppCompatActivity {
     private String appName = "";
     private boolean isInstalled = true;
     private boolean permissionAskedForFirstTime = true;
+    @Nullable
+    private Drawable currentAppIcon;
+    @Nullable
+    private Dialog iconPreviewDialog;
 
     @SuppressLint("SetTextI18n")
     @Override
@@ -100,6 +127,7 @@ public class AppDetailsActivity extends AppCompatActivity {
 
         isSplitApp = intent.getBooleanExtra("isSplitApp", false);
         binding.imgSplitIndicator.setVisibility(isSplitApp ? View.VISIBLE : View.GONE);
+        binding.imgIcon.setOnClickListener(v -> showEnlargedIconDialog());
 
         isApk = intent.getBooleanExtra("isApk", false);
         String extraApkPath = intent.getStringExtra("apkAbsolutePath");
@@ -159,8 +187,288 @@ public class AppDetailsActivity extends AppCompatActivity {
         );
     }
 
+    private void showEnlargedIconDialog() {
+        // At the very top of showEnlargedIconDialog():
+        if (isFinishing() || isDestroyed() || currentAppIcon == null) return;
+        if (iconPreviewDialog != null && iconPreviewDialog.isShowing()) return;
+
+        int[] sourceLoc = new int[2];
+        binding.imgIcon.getLocationOnScreen(sourceLoc);
+        int sourceWidth = binding.imgIcon.getWidth();
+        int sourceHeight = binding.imgIcon.getHeight();
+        if (sourceWidth <= 0 || sourceHeight <= 0) return;
+
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_icon_preview);
+        dialog.setCancelable(false);
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT
+            );
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setDimAmount(0f);
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+        }
+
+        View scrimView = dialog.findViewById(R.id.scrimView);
+        MaterialCardView iconCard = dialog.findViewById(R.id.iconCard);
+        ImageView imgEnlargedIcon = dialog.findViewById(R.id.imgEnlargedIcon);
+        View bottomContainer = dialog.findViewById(R.id.bottomActionContainer);
+        TextView tvPreviewAppName = dialog.findViewById(R.id.tvPreviewAppName);
+        MaterialButton btnSaveIcon = dialog.findViewById(R.id.btnSaveIcon);
+        MaterialButton btnShareIcon = dialog.findViewById(R.id.btnShareIcon);
+
+        imgEnlargedIcon.setImageDrawable(currentAppIcon);
+        tvPreviewAppName.setText(appName);
+
+        final int baseBottomPadding = bottomContainer.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(bottomContainer, (v, insets) -> {
+            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            v.setPadding(
+                    v.getPaddingLeft(),
+                    v.getPaddingTop(),
+                    v.getPaddingRight(),
+                    baseBottomPadding + navBars.bottom
+            );
+            return insets;
+        });
+
+        final boolean[] isDismissing = {false};
+        final float[] reverseTransform = new float[4];
+        final List<SpringAnimation> activeSprings = new ArrayList<>(4);
+
+        Runnable dismissWithAnimation = () -> {
+            if (isDismissing[0]) return;
+            isDismissing[0] = true;
+
+            for (SpringAnimation spring : activeSprings) {
+                spring.cancel();
+            }
+            activeSprings.clear();
+
+            scrimView.animate().alpha(0f).setDuration(200L).start();
+            bottomContainer.animate()
+                    .alpha(0f)
+                    .translationY(Utilities.dpToPx(this, 24))
+                    .setDuration(160L)
+                    .start();
+
+            iconCard.animate()
+                    .translationX(reverseTransform[0])
+                    .translationY(reverseTransform[1])
+                    .scaleX(reverseTransform[2])
+                    .scaleY(reverseTransform[3])
+                    .alpha(0.2f)
+                    .setDuration(220L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        binding.imgIcon.setVisibility(View.VISIBLE);
+                        if (dialog.isShowing()) {
+                            dialog.dismiss();
+                        }
+                    })
+                    .start();
+        };
+
+        scrimView.setOnClickListener(v -> dismissWithAnimation.run());
+        iconCard.setOnClickListener(v -> dismissWithAnimation.run());
+
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                dismissWithAnimation.run();
+                return true;
+            }
+            return false;
+        });
+
+        dialog.setOnDismissListener(d -> {
+            binding.imgIcon.setVisibility(View.VISIBLE);
+            if (iconPreviewDialog == dialog) {
+                iconPreviewDialog = null;
+            }
+        });
+
+        btnSaveIcon.setOnClickListener(v -> saveAppIconAsPng(btnSaveIcon));
+        btnShareIcon.setOnClickListener(v -> shareAppIcon(btnShareIcon));
+
+        // Hook OnPreDraw BEFORE dialog.show() so the very first drawn frame starts over imgIcon
+        iconCard.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (iconCard.getWidth() == 0 || iconCard.getHeight() == 0) {
+                    return true;
+                }
+                iconCard.getViewTreeObserver().removeOnPreDrawListener(this);
+
+                int[] targetLoc = new int[2];
+                iconCard.getLocationOnScreen(targetLoc);
+
+                float sourceCenterX = sourceLoc[0] + sourceWidth / 2f;
+                float sourceCenterY = sourceLoc[1] + sourceHeight / 2f;
+                float targetCenterX = targetLoc[0] + iconCard.getWidth() / 2f;
+                float targetCenterY = targetLoc[1] + iconCard.getHeight() / 2f;
+
+                float startTransX = sourceCenterX - targetCenterX;
+                float startTransY = sourceCenterY - targetCenterY;
+                float startScaleX = (float) sourceWidth / iconCard.getWidth();
+                float startScaleY = (float) sourceHeight / iconCard.getHeight();
+
+                reverseTransform[0] = startTransX;
+                reverseTransform[1] = startTransY;
+                reverseTransform[2] = startScaleX;
+                reverseTransform[3] = startScaleY;
+
+                iconCard.setTranslationX(startTransX);
+                iconCard.setTranslationY(startTransY);
+                iconCard.setScaleX(startScaleX);
+                iconCard.setScaleY(startScaleY);
+                iconCard.setVisibility(View.VISIBLE);
+                binding.imgIcon.setVisibility(View.INVISIBLE);
+
+                scrimView.animate().alpha(1f).setDuration(220L).start();
+                bottomContainer.setTranslationY(Utilities.dpToPx(AppDetailsActivity.this, 24));
+                bottomContainer.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setStartDelay(80L)
+                        .setDuration(220L)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+
+                activeSprings.add(startPreviewSpring(iconCard, DynamicAnimation.TRANSLATION_X, 0f));
+                activeSprings.add(startPreviewSpring(iconCard, DynamicAnimation.TRANSLATION_Y, 0f));
+                activeSprings.add(startPreviewSpring(iconCard, DynamicAnimation.SCALE_X, 1f));
+                activeSprings.add(startPreviewSpring(iconCard, DynamicAnimation.SCALE_Y, 1f));
+
+                return true;
+            }
+        });
+
+        iconPreviewDialog = dialog;
+        dialog.show();
+    }
+
+    @NonNull
+    private SpringAnimation startPreviewSpring(@NonNull View view,
+                                               @NonNull DynamicAnimation.ViewProperty property,
+                                               float finalValue) {
+        SpringAnimation anim = new SpringAnimation(view, property, finalValue);
+        SpringForce force = new SpringForce(finalValue)
+                .setDampingRatio(0.76f)
+                .setStiffness(420f);
+        anim.setSpring(force);
+        anim.start();
+        return anim;
+    }
+
+    private void saveAppIconAsPng(@NonNull MaterialButton btnSave) {
+        if (currentAppIcon == null || isFinishing() || isDestroyed()) return;
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !checkStoragePermission()) {
+            return;
+        }
+
+        Bitmap snapshot;
+        try {
+            snapshot = AppDetailsManager.renderIconToBitmap(currentAppIcon, 512);
+        } catch (Exception | OutOfMemoryError e) {
+            Log.e(TAG, "Failed to render app icon bitmap", e);
+            Toast.makeText(getApplicationContext(), "Failed to save icon", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        btnSave.setEnabled(false);
+        btnSave.setText("Saving...");
+
+        Context appCtx = getApplicationContext();
+        disposables.add(
+                Single.fromCallable(() -> AppDetailsManager.saveBitmapAsPng(appCtx, snapshot, appName))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .doFinally(() -> {
+                            btnSave.setEnabled(true);
+                            btnSave.setText("Save PNG");
+                        })
+                        .subscribe(
+                                savedPath -> Toast.makeText(
+                                        appCtx,
+                                        "Icon saved to " + savedPath,
+                                        Toast.LENGTH_SHORT
+                                ).show(),
+                                error -> {
+                                    Log.e(TAG, "Failed to save app icon", error);
+                                    Toast.makeText(appCtx, "Failed to save icon", Toast.LENGTH_SHORT).show();
+                                }
+                        )
+        );
+    }
+
+    private void shareAppIcon(@NonNull MaterialButton btnShare) {
+        if (currentAppIcon == null || isFinishing() || isDestroyed()) return;
+
+        Bitmap snapshot;
+        try {
+            snapshot = AppDetailsManager.renderIconToBitmap(currentAppIcon, 512);
+        } catch (Exception | OutOfMemoryError e) {
+            Log.e(TAG, "Failed to render app icon bitmap", e);
+            Toast.makeText(getApplicationContext(), "Failed to share icon", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        btnShare.setEnabled(false);
+        Context appCtx = getApplicationContext();
+
+        disposables.add(
+                Single.fromCallable(() -> AppDetailsManager.saveBitmapToCacheForShare(appCtx, snapshot, appName))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .doFinally(() -> btnShare.setEnabled(true))
+                        .subscribe(
+                                iconFile -> {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    try {
+                                        Uri contentUri = FileProvider.getUriForFile(
+                                                this,
+                                                getPackageName() + ".fileprovider",
+                                                iconFile
+                                        );
+
+                                        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                                        shareIntent.setType("image/png");
+                                        shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                                        shareIntent.setClipData(ClipData.newRawUri(appName, contentUri));
+                                        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                                        startActivity(Intent.createChooser(shareIntent, "Share " + appName + " icon"));
+                                    } catch (ActivityNotFoundException | IllegalArgumentException e) {
+                                        Log.e(TAG, "Unable to launch share chooser", e);
+                                        Toast.makeText(appCtx, "Unable to share icon", Toast.LENGTH_SHORT).show();
+                                    }
+                                },
+                                error -> {
+                                    Log.e(TAG, "Failed to share app icon", error);
+                                    Toast.makeText(appCtx, "Failed to share icon", Toast.LENGTH_SHORT).show();
+                                }
+                        )
+        );
+    }
+
     @Override
     protected void onDestroy() {
+        if (iconPreviewDialog != null && iconPreviewDialog.isShowing()) {
+            iconPreviewDialog.dismiss();
+        }
+        iconPreviewDialog = null;
         disposables.clear();
         if (adapter != null) {
             adapter.clearDisposables();
@@ -356,6 +664,20 @@ public class AppDetailsActivity extends AppCompatActivity {
                                     getAppDetail(IDX_FINGERPRINTS).setValue(new StringCount("NOT FOUND"));
                                     adapter.notifyItemRangeChanged(IDX_SIGNATURES, 2);
                                 }
+                        )
+        );
+
+        // 1. App Icon (high-res xxxhdpi / vector)
+        disposables.add(
+                Single.fromCallable(() -> Optional.ofNullable(appDetailsManager.getHighResIcon(apkAbsolutePath)))
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                iconOpt -> iconOpt.ifPresent(drawable -> {
+                                    currentAppIcon = drawable;
+                                    binding.imgIcon.setImageDrawable(drawable);
+                                }),
+                                error -> Log.e(TAG, "Failed to load app icon", error)
                         )
         );
     }

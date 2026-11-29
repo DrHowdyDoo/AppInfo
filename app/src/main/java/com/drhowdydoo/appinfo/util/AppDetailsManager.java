@@ -2,6 +2,8 @@ package com.drhowdydoo.appinfo.util;
 
 import android.annotation.SuppressLint;
 import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
@@ -12,12 +14,19 @@ import android.content.pm.Signature;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.Xml;
 
@@ -1169,6 +1178,180 @@ public class AppDetailsManager {
                 return "Country";
             default:
                 return abbreviation;
+        }
+    }
+
+    @Nullable
+    public Drawable getHighResIcon(@Nullable String apkAbsolutePath) {
+        ApplicationInfo appInfo = packageInfo.applicationInfo;
+        if (appInfo != null && appInfo.icon != 0) {
+            Resources appResources = getAppResources();
+            if (appResources != null) {
+                try {
+                    Drawable hiRes = appResources.getDrawableForDensity(
+                            appInfo.icon,
+                            DisplayMetrics.DENSITY_XXXHIGH,
+                            null
+                    );
+                    if (hiRes != null) {
+                        return hiRes;
+                    }
+                } catch (Exception | OutOfMemoryError e) {
+                    Log.w(TAG, "High-res icon lookup failed for " + packageInfo.packageName, e);
+                }
+            }
+        }
+        return getIcon(apkAbsolutePath);
+    }
+
+    /**
+     * Call on the main thread to safely snapshot a Drawable before passing
+     * the resulting Bitmap to Schedulers.io() for PNG compression.
+     */
+    @NonNull
+    public static Bitmap renderIconToBitmap(@NonNull Drawable drawable, int maxSizePx) {
+        if (drawable instanceof BitmapDrawable) {
+            Bitmap src = ((BitmapDrawable) drawable).getBitmap();
+            if (src != null && !src.isRecycled()) {
+                // Avoid copying if it's already a small software bitmap? No—returning a copy
+                // ensures we can safely recycle it off-thread without touching the ImageView's bitmap.
+                Bitmap copy = src.copy(Bitmap.Config.ARGB_8888, false);
+                if (copy != null) {
+                    return copy;
+                }
+            }
+        }
+
+        int intrinsicW = drawable.getIntrinsicWidth();
+        int intrinsicH = drawable.getIntrinsicHeight();
+        int targetSize = (intrinsicW > 0 && intrinsicH > 0)
+                ? Math.min(Math.max(intrinsicW, intrinsicH), maxSizePx)
+                : maxSizePx;
+
+        // Upscale vector/adaptive icons up to maxSizePx (e.g. 512px) for sharp export
+        if (!(drawable instanceof BitmapDrawable)) {
+            targetSize = maxSizePx;
+        }
+
+        Bitmap bitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+
+        Rect oldBounds = drawable.copyBounds();
+        drawable.setBounds(0, 0, targetSize, targetSize);
+        drawable.draw(canvas);
+        drawable.setBounds(oldBounds);
+
+        return bitmap;
+    }
+
+    @NonNull
+    public static String saveBitmapAsPng(@NonNull Context context,
+                                         @NonNull Bitmap bitmap,
+                                         @Nullable String appName) throws IOException {
+        String baseName = sanitizeFileName(appName != null && !appName.trim().isEmpty() ? appName : "app_icon");
+        String fileName = baseName + "_icon.png";
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = context.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + File.separator + "AppInfo");
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    throw new IOException("Failed to create MediaStore entry");
+                }
+
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null || !bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        throw new IOException("Failed to encode PNG");
+                    }
+                } catch (IOException e) {
+                    resolver.delete(uri, null, null);
+                    throw e;
+                }
+
+                ContentValues publishValues = new ContentValues();
+                publishValues.put(MediaStore.Images.Media.IS_PENDING, 0);
+                resolver.update(uri, publishValues, null, null);
+
+                return "Pictures/AppInfo/" + fileName;
+            } else {
+                if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
+                    throw new IOException("External storage not mounted");
+                }
+
+                File picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                File targetDir = new File(picturesDir, "AppInfo");
+                if (!targetDir.exists() && !targetDir.mkdirs()) {
+                    throw new IOException("Failed to create directory: " + targetDir.getPath());
+                }
+
+                File outFile = new File(targetDir, fileName);
+                int suffix = 1;
+                while (outFile.exists()) {
+                    outFile = new File(targetDir, baseName + "_icon_" + suffix + ".png");
+                    suffix++;
+                }
+
+                try (OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        throw new IOException("Failed to encode PNG");
+                    }
+                }
+
+                MediaScannerConnection.scanFile(
+                        context.getApplicationContext(),
+                        new String[]{outFile.getAbsolutePath()},
+                        new String[]{"image/png"},
+                        null
+                );
+
+                return "Pictures/AppInfo/" + outFile.getName();
+            }
+        } finally {
+            if (!bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    @NonNull
+    public static File saveBitmapToCacheForShare(@NonNull Context context,
+                                                 @NonNull Bitmap bitmap,
+                                                 @Nullable String appName) throws IOException {
+        String baseName = sanitizeFileName(appName != null && !appName.trim().isEmpty() ? appName : "app_icon");
+
+        try {
+            File shareDir = new File(context.getCacheDir(), "shared_icons");
+            if (!shareDir.exists() && !shareDir.mkdirs()) {
+                throw new IOException("Failed to create cache directory");
+            }
+
+            // Remove stale shared icons so cache never accumulates on low-storage devices
+            File[] oldFiles = shareDir.listFiles();
+            if (oldFiles != null) {
+                for (File oldFile : oldFiles) {
+                    //noinspection ResultOfMethodCallIgnored
+                    oldFile.delete();
+                }
+            }
+
+            File outFile = new File(shareDir, baseName + "_icon.png");
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    throw new IOException("Failed to encode PNG");
+                }
+            }
+            return outFile;
+        } finally {
+            if (!bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
         }
     }
 }
