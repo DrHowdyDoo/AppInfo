@@ -10,6 +10,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.recyclerview.widget.AsyncListDiffer;
 import androidx.recyclerview.widget.DiffUtil;
@@ -102,17 +103,20 @@ public class ApkRecyclerViewAdapter extends RecyclerView.Adapter<ApkRecyclerView
         holder.tvApkPath.setText(apkInfo.getApkPath());
         holder.tvApkStatus.setText(apkInfo.isInstalled() ? "installed" : "not installed");
 
-        // Split APKs load the static vector directly; all others load & cache lazily via ApkIconModelLoader
-        Object glideModel = apkInfo.isSplitConfigApk()
-                ? R.drawable.ic_split_config_apk
-                : new ApkIconModel(apkInfo);
-
-        Glide.with(holder.imgApkIcon)
-                .load(glideModel)
-                .placeholder(R.drawable.empty_icon_placeholder)
-                .error(R.drawable.round_pest_24)
-                .circleCrop()
-                .into(holder.imgApkIcon);
+        if (apkInfo.isSplitConfigApk()) {
+            // Cancel any in-flight Glide load from a recycled row before setting a static drawable
+            Glide.with(holder.imgApkIcon).clear(holder.imgApkIcon);
+            holder.imgApkIcon.setImageDrawable(
+                    AppCompatResources.getDrawable(context, R.drawable.ic_split_config_apk)
+            );
+        } else {
+            Glide.with(holder.imgApkIcon)
+                    .load(new ApkIconModel(apkInfo))
+                    .placeholder(R.drawable.empty_icon_placeholder)
+                    .error(R.drawable.round_pest_24)
+                    .circleCrop()
+                    .into(holder.imgApkIcon);
+        }
     }
 
     private void bindSelectionState(@NonNull ViewHolder holder, @NonNull ApkInfo apkInfo) {
