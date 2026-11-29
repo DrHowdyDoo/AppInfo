@@ -1,145 +1,85 @@
 package com.drhowdydoo.appinfo.model;
 
 import android.content.pm.PackageInfo;
-import android.graphics.drawable.Drawable;
+
+import androidx.annotation.Nullable;
 
 import java.util.Objects;
 
 public class ApkInfo {
 
-    private String apkName;
-    private Drawable apkIcon;
-    private long apkSize;
-    private String apkPath;
-    private String apkAbsolutePath;
-    private String apkVersion;
-    private PackageInfo apkInfo;
-    private boolean isSelected;
-
-    private boolean isInstalled;
-    private boolean isBundleApk;
-
-
-    private boolean isSplitConfigApk;
+    private final String apkName;
+    private final long apkSize;
+    private final String formattedSize;
+    private final String apkPath;
+    private final String apkAbsolutePath;
+    private final String apkVersion;
+    private final String packageName;
+    private final long lastModified;
+    @Nullable
+    private final PackageInfo apkInfo;
+    private final boolean isInstalled;
+    private final boolean isSplitConfigApk;
+    private final boolean isBundleApk;
 
     public ApkInfo(String apkName,
-                   Drawable apkIcon,
                    long apkSize,
+                   String formattedSize,
                    String apkPath,
-                   String apkAbsolutePath, String apkVersion,
-                   PackageInfo apkInfo, boolean isInstalled,
+                   String apkAbsolutePath,
+                   String apkVersion,
+                   String packageName,
+                   long lastModified,
+                   @Nullable PackageInfo apkInfo,
+                   boolean isInstalled,
                    boolean isSplitConfigApk,
                    boolean isBundleApk) {
-
         this.apkName = apkName;
-        this.apkIcon = apkIcon;
         this.apkSize = apkSize;
+        this.formattedSize = formattedSize;
         this.apkPath = apkPath;
         this.apkAbsolutePath = apkAbsolutePath;
-        this.apkVersion = apkVersion;
+        this.apkVersion = apkVersion != null ? apkVersion : "";
+        this.packageName = packageName != null ? packageName : "";
+        this.lastModified = lastModified;
         this.apkInfo = apkInfo;
         this.isInstalled = isInstalled;
         this.isSplitConfigApk = isSplitConfigApk;
         this.isBundleApk = isBundleApk;
     }
 
-    public boolean isSelected() {
-        return isSelected;
-    }
-
-    public void setSelected(boolean selected) {
-        isSelected = selected;
-    }
-
-    public String getApkName() {
-        return apkName;
-    }
-
-    public void setApkName(String apkName) {
-        this.apkName = apkName;
-    }
-
-    public Drawable getApkIcon() {
-        return apkIcon;
-    }
-
-    public void setApkIcon(Drawable apkIcon) {
-        this.apkIcon = apkIcon;
-    }
-
-    public long getApkSize() {
-        return apkSize;
-    }
-
-    public void setApkSize(long apkSize) {
-        this.apkSize = apkSize;
-    }
-
-    public String getApkPath() {
-        return apkPath;
-    }
-
-    public void setApkPath(String apkPath) {
-        this.apkPath = apkPath;
-    }
-
-    public String getApkAbsolutePath() {
-        return apkAbsolutePath;
-    }
-
-    public void setApkAbsolutePath(String apkAbsolutePath) {
-        this.apkAbsolutePath = apkAbsolutePath;
-    }
-
-    public String getApkVersion() {
-        return apkVersion;
-    }
-
-    public void setApkVersion(String apkVersion) {
-        this.apkVersion = apkVersion;
-    }
-
-    public PackageInfo getApkInfo() {
-        return apkInfo;
-    }
-
-    public void setApkInfo(PackageInfo apkInfo) {
-        this.apkInfo = apkInfo;
-    }
-
-    public boolean isInstalled() {
-        return isInstalled;
-    }
-
-    public void setInstalled(boolean installed) {
-        isInstalled = installed;
-    }
-
-    public boolean isSplitConfigApk() {
-        return isSplitConfigApk;
-    }
-
-    public void setSplitConfigApk(boolean splitConfigApk) {
-        isSplitConfigApk = splitConfigApk;
-    }
-
-    public boolean isBundleApk() {
-        return isBundleApk;
-    }
-
-    public void setBundleApk(boolean bundleApk) {
-        isBundleApk = bundleApk;
-    }
+    public String getApkName() { return apkName; }
+    public long getApkSize() { return apkSize; }
+    public String getFormattedSize() { return formattedSize; }
+    public String getApkPath() { return apkPath; }
+    public String getApkAbsolutePath() { return apkAbsolutePath; }
+    public String getApkVersion() { return apkVersion; }
+    public String getPackageName() { return packageName; }
+    public long getLastModified() { return lastModified; }
+    @Nullable
+    public PackageInfo getApkInfo() { return apkInfo; }
+    public boolean isInstalled() { return isInstalled; }
+    public boolean isSplitConfigApk() { return isSplitConfigApk; }
+    public boolean isBundleApk() { return isBundleApk; }
 
     @Override
     public boolean equals(Object o) {
+        if (this == o) return true;
         if (!(o instanceof ApkInfo)) return false;
-        ApkInfo apkInfo = (ApkInfo) o;
-        return Objects.equals(apkName, apkInfo.apkName) && Objects.equals(apkPath, apkInfo.apkPath) && Objects.equals(apkAbsolutePath, apkInfo.apkAbsolutePath);
+        ApkInfo other = (ApkInfo) o;
+        return apkSize == other.apkSize
+                && lastModified == other.lastModified
+                && isInstalled == other.isInstalled
+                && isSplitConfigApk == other.isSplitConfigApk
+                && isBundleApk == other.isBundleApk
+                && Objects.equals(apkName, other.apkName)
+                && Objects.equals(apkAbsolutePath, other.apkAbsolutePath)
+                && Objects.equals(apkVersion, other.apkVersion)
+                && Objects.equals(packageName, other.packageName);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(apkName, apkPath, apkAbsolutePath);
+        return Objects.hash(apkAbsolutePath, apkSize, lastModified, isInstalled, apkVersion, packageName);
     }
 }

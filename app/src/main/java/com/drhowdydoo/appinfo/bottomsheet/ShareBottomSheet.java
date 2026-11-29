@@ -77,7 +77,7 @@ public class ShareBottomSheet extends BottomSheetDialogFragment implements View.
             startActivity(Intent.createChooser(shareIntent, "Share via"));
         }
         if (id == R.id.btnShareApk) {
-            // Share App"s Apk itself
+            // Share App's Apk itself
             try {
                 shareApkFile(apkPath, appName);
             } catch (IllegalArgumentException exception) {

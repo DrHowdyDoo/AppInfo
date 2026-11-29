@@ -1,9 +1,8 @@
 package com.drhowdydoo.appinfo.adapter;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
-import android.text.format.Formatter;
+import android.graphics.Bitmap;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,6 +11,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.recyclerview.widget.AsyncListDiffer;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -19,145 +19,160 @@ import com.bumptech.glide.Glide;
 import com.drhowdydoo.appinfo.AppDetailsActivity;
 import com.drhowdydoo.appinfo.R;
 import com.drhowdydoo.appinfo.databinding.ApkListItemBinding;
+import com.drhowdydoo.appinfo.glide.ApkIconModel;
+import com.drhowdydoo.appinfo.glide.ApkIconModelLoader;
 import com.drhowdydoo.appinfo.interfaces.AdapterListener;
 import com.drhowdydoo.appinfo.model.ApkInfo;
-import com.drhowdydoo.appinfo.util.ApkInfoDiffCallback;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Set;
 
-@SuppressWarnings("FieldMayBeFinal")
 public class ApkRecyclerViewAdapter extends RecyclerView.Adapter<ApkRecyclerViewAdapter.ViewHolder> {
 
-    private Context context;
-    private List<ApkInfo> apkInfoList;
-    private HashSet<Integer> flagSet = new HashSet<>();
-    private AdapterListener adapterListener;
-    private int selectedItemCount = 0;
+    private static final Object PAYLOAD_SELECTION = new Object();
 
-    public ApkRecyclerViewAdapter(Context context, List<ApkInfo> apkInfoList,
-                                  AdapterListener adapterListener) {
+    private final Context context;
+    private final AdapterListener adapterListener;
+    private final Set<String> selectedPaths = new HashSet<>();
+    private static volatile boolean isGlideLoaderRegistered = false;
+
+    private final AsyncListDiffer<ApkInfo> differ = new AsyncListDiffer<>(this, new DiffUtil.ItemCallback<ApkInfo>() {
+        @Override
+        public boolean areItemsTheSame(@NonNull ApkInfo oldItem, @NonNull ApkInfo newItem) {
+            return oldItem.getApkAbsolutePath().equals(newItem.getApkAbsolutePath());
+        }
+
+        @Override
+        public boolean areContentsTheSame(@NonNull ApkInfo oldItem, @NonNull ApkInfo newItem) {
+            return oldItem.equals(newItem);
+        }
+    });
+
+    public ApkRecyclerViewAdapter(Context context, List<ApkInfo> initialList, AdapterListener adapterListener) {
         this.context = context;
-        this.apkInfoList = new ArrayList<>(apkInfoList);
         this.adapterListener = adapterListener;
+        registerGlideLoaderIfNeeded(context.getApplicationContext());
+        differ.submitList(new ArrayList<>(initialList));
+    }
+
+    private static void registerGlideLoaderIfNeeded(Context appContext) {
+        if (!isGlideLoaderRegistered) {
+            synchronized (ApkRecyclerViewAdapter.class) {
+                if (!isGlideLoaderRegistered) {
+                    Glide.get(appContext).getRegistry()
+                            .prepend(ApkIconModel.class, Bitmap.class, new ApkIconModelLoader.Factory(appContext));
+                    isGlideLoaderRegistered = true;
+                }
+            }
+        }
     }
 
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        ApkListItemBinding apkListItemBinding = ApkListItemBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
-        return new ApkRecyclerViewAdapter.ViewHolder(apkListItemBinding);
+        ApkListItemBinding binding = ApkListItemBinding.inflate(
+                LayoutInflater.from(parent.getContext()), parent, false);
+        return new ViewHolder(binding);
     }
 
-    @SuppressLint("SetTextI18n")
+    @Override
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_SELECTION)) {
+            bindSelectionState(holder, differ.getCurrentList().get(position));
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
+    }
+
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        ApkInfo apkInfo = differ.getCurrentList().get(position);
 
-        ApkInfo apkInfo = apkInfoList.get(position);
+        bindSelectionState(holder, apkInfo);
 
-        if (adapterListener.isContextualBarShown()) {
-            holder.checkbox.setVisibility(apkInfo.isSelected() ? View.VISIBLE : View.GONE);
-            holder.parent.setActivated(apkInfo.isSelected());
-        } else {
-            holder.checkbox.setVisibility(View.GONE);
-            holder.parent.setActivated(false);
-        }
-
-        if (apkInfo.isBundleApk()) {
-            holder.packageIcon.setVisibility(View.VISIBLE);
-        } else {
-            holder.packageIcon.setVisibility(View.INVISIBLE);
-        }
-
+        holder.packageIcon.setVisibility(apkInfo.isBundleApk() ? View.VISIBLE : View.INVISIBLE);
         holder.tvApkName.setText(apkInfo.getApkName());
-        holder.tvApkSize.setText(Formatter.formatShortFileSize(context, apkInfo.getApkSize()));
-        String apkVersion = apkInfo.getApkVersion();
-        if (apkVersion.isBlank()) {
-            holder.tvApkVersion.setText("");
-        } else {
-            holder.tvApkVersion.setText("v" + apkVersion);
-        }
-        holder.tvApkPath.setText(apkInfo.getApkPath());
-        holder.tvApkPath.setSelected(true);
-        String apkStatus = apkInfo.isInstalled() ? "installed" : "not installed";
-        holder.tvApkStatus.setText(apkStatus);
+        holder.tvApkSize.setText(apkInfo.getFormattedSize());
 
-        Glide.with(context)
-                .load(apkInfo.getApkIcon())
-                .circleCrop()
+        String apkVersion = apkInfo.getApkVersion();
+        holder.tvApkVersion.setText((apkVersion == null || apkVersion.trim().isEmpty()) ? "" : "v" + apkVersion);
+
+        holder.tvApkPath.setText(apkInfo.getApkPath());
+        holder.tvApkStatus.setText(apkInfo.isInstalled() ? "installed" : "not installed");
+
+        // Split APKs load the static vector directly; all others load & cache lazily via ApkIconModelLoader
+        Object glideModel = apkInfo.isSplitConfigApk()
+                ? R.drawable.ic_split_config_apk
+                : new ApkIconModel(apkInfo);
+
+        Glide.with(holder.imgApkIcon)
+                .load(glideModel)
+                .placeholder(R.drawable.empty_icon_placeholder)
                 .error(R.drawable.round_pest_24)
+                .circleCrop()
                 .into(holder.imgApkIcon);
+    }
+
+    private void bindSelectionState(@NonNull ViewHolder holder, @NonNull ApkInfo apkInfo) {
+        boolean isSelected = adapterListener.isContextualBarShown()
+                && selectedPaths.contains(apkInfo.getApkAbsolutePath());
+        holder.checkbox.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+        holder.parent.setActivated(isSelected);
     }
 
     @Override
     public int getItemCount() {
-        return apkInfoList.size();
+        return differ.getCurrentList().size();
     }
 
-    public void setFlags(Integer... flags) {
-        flagSet.clear();
-        Collections.addAll(flagSet, flags);
+    public void submitList(List<ApkInfo> newList, Runnable onCommitted) {
+        differ.submitList(new ArrayList<>(newList), onCommitted);
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    public void setData(List<ApkInfo> newApkInfoList) {
-        apkInfoList.clear();
-        apkInfoList.addAll(newApkInfoList);
-        notifyDataSetChanged();
-    }
-
-    public void updateData(List<ApkInfo> newApkInfoList) {
-        ApkInfoDiffCallback apkInfoDiffCallback = new ApkInfoDiffCallback(apkInfoList, newApkInfoList);
-        DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(apkInfoDiffCallback);
-        apkInfoList.clear();
-        apkInfoList.addAll(newApkInfoList);
-        diffResult.dispatchUpdatesTo(this);
-    }
-
-    @SuppressLint("NotifyDataSetChanged")
-    public void contextualBarRemoved() {
-        selectedItemCount = 0;
-        apkInfoList.forEach(apkInfo -> apkInfo.setSelected(false));
-        notifyDataSetChanged();
+    public void submitList(List<ApkInfo> newList) {
+        differ.submitList(new ArrayList<>(newList));
     }
 
     public List<String> getSelectedApkPaths() {
-        return apkInfoList.stream().filter(ApkInfo::isSelected).map(ApkInfo::getApkAbsolutePath).collect(Collectors.toList());
+        return new ArrayList<>(selectedPaths);
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    public void removeDeletedApksFromList() {
-        apkInfoList.removeIf(ApkInfo::isSelected);
-
-        notifyDataSetChanged();
+    public Set<String> getSelectedPathSet() {
+        return new HashSet<>(selectedPaths);
     }
 
+    public void contextualBarRemoved() {
+        selectedPaths.clear();
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SELECTION);
+    }
 
-    @SuppressLint("NotifyDataSetChanged")
     public void selectAllApk() {
-        selectedItemCount = apkInfoList.size();
-        adapterListener.setContextualBarTitle(selectedItemCount);
-        apkInfoList.forEach(apkInfo -> apkInfo.setSelected(true));
-        notifyDataSetChanged();
+        selectedPaths.clear();
+        for (ApkInfo item : differ.getCurrentList()) {
+            selectedPaths.add(item.getApkAbsolutePath());
+        }
+        adapterListener.setContextualBarTitle(selectedPaths.size());
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SELECTION);
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     public void deselectAllApk() {
-        selectedItemCount = 0;
-        adapterListener.setContextualBarTitle(selectedItemCount);
-        apkInfoList.forEach(apkInfo -> apkInfo.setSelected(false));
-        notifyDataSetChanged();
+        selectedPaths.clear();
+        adapterListener.setContextualBarTitle(0);
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SELECTION);
+    }
+
+    public void clearSelectedAfterDelete() {
+        selectedPaths.clear();
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder implements View.OnClickListener, View.OnLongClickListener {
 
-        public ImageView imgApkIcon;
-        public TextView tvApkName, tvApkSize, tvApkVersion, tvApkPath, tvApkStatus;
-        public ImageView checkbox,packageIcon;
-        public ConstraintLayout parent;
+        public final ImageView imgApkIcon;
+        public final TextView tvApkName, tvApkSize, tvApkVersion, tvApkPath, tvApkStatus;
+        public final ImageView checkbox, packageIcon;
+        public final ConstraintLayout parent;
 
         public ViewHolder(@NonNull ApkListItemBinding binding) {
             super(binding.getRoot());
@@ -176,47 +191,52 @@ public class ApkRecyclerViewAdapter extends RecyclerView.Adapter<ApkRecyclerView
 
         @Override
         public void onClick(View v) {
-            if (adapterListener.isContextualBarShown()) {
-                int position = getBindingAdapterPosition();
-                ApkInfo apkInfo = apkInfoList.get(position);
-                apkInfo.setSelected(!apkInfo.isSelected());
-                selectedItemCount = apkInfo.isSelected() ? selectedItemCount + 1 : selectedItemCount - 1;
-                adapterListener.setContextualBarTitle(selectedItemCount);
-                notifyItemChanged(position);
-                if (selectedItemCount == 0) adapterListener.removeContextualBar();
-                if (selectedItemCount == apkInfoList.size()) adapterListener.allItemSelected();
-            } else {
-                openApkInfo();
-            }
+            int position = getBindingAdapterPosition();
+            if (position == RecyclerView.NO_POSITION) return;
 
+            ApkInfo apkInfo = differ.getCurrentList().get(position);
+            if (adapterListener.isContextualBarShown()) {
+                String path = apkInfo.getApkAbsolutePath();
+                if (!selectedPaths.remove(path)) {
+                    selectedPaths.add(path);
+                }
+                adapterListener.setContextualBarTitle(selectedPaths.size());
+                notifyItemChanged(position, PAYLOAD_SELECTION);
+
+                if (selectedPaths.isEmpty()) {
+                    adapterListener.removeContextualBar();
+                } else if (selectedPaths.size() == getItemCount()) {
+                    adapterListener.allItemSelected();
+                }
+            } else {
+                openApkInfo(apkInfo);
+            }
         }
 
-        private void openApkInfo() {
+        private void openApkInfo(ApkInfo apkInfo) {
             Intent intent = new Intent(context, AppDetailsActivity.class);
-            ApkInfo apkInfo = apkInfoList.get(getBindingAdapterPosition());
-            String packageName = apkInfo.getApkInfo() != null ? apkInfo.getApkInfo().packageName : "";
             intent.putExtra("isApk", true);
             intent.putExtra("appName", apkInfo.getApkName());
             intent.putExtra("appVersion", apkInfo.getApkVersion());
             intent.putExtra("appSize", apkInfo.getApkSize());
             intent.putExtra("apkAbsolutePath", apkInfo.getApkAbsolutePath());
             intent.putExtra("isInstalled", apkInfo.isInstalled());
-            intent.putExtra("packageName", packageName);
+            intent.putExtra("packageName", apkInfo.getPackageName());
             context.startActivity(intent);
         }
 
         @Override
         public boolean onLongClick(View v) {
             if (adapterListener.isContextualBarShown()) return false;
-            adapterListener.onItemLongClicked();
             int position = getBindingAdapterPosition();
-            apkInfoList.get(position).setSelected(true);
-            checkbox.setVisibility(View.VISIBLE);
-            parent.setActivated(true);
-            selectedItemCount = selectedItemCount + 1;
-            adapterListener.setContextualBarTitle(selectedItemCount);
+            if (position == RecyclerView.NO_POSITION) return false;
+
+            adapterListener.onItemLongClicked();
+            ApkInfo apkInfo = differ.getCurrentList().get(position);
+            selectedPaths.add(apkInfo.getApkAbsolutePath());
+            notifyItemChanged(position, PAYLOAD_SELECTION);
+            adapterListener.setContextualBarTitle(selectedPaths.size());
             return true;
         }
     }
-
 }
