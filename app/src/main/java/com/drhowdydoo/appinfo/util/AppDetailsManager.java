@@ -11,6 +11,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
@@ -18,6 +19,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.MediaScannerConnection;
@@ -25,6 +27,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.style.StyleSpan;
 import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -49,28 +54,37 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.PublicKey;
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateFactory;
+import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.DSAPublicKey;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public class AppDetailsManager {
 
     private static final String TAG = "AppDetailsManager";
-    private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
+    private static final char[] HEX_CHARS = "0123456789ABCDEF".toCharArray();
     private static final int COPY_BUFFER_SIZE = 8192;
 
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
@@ -995,21 +1009,21 @@ public class AppDetailsManager {
     }
 
     public static final class SignatureInfo {
-        @NonNull private final String certificates;
-        @NonNull private final String signingKeys;
+        @NonNull private final CharSequence certificates;
+        @NonNull private final CharSequence signingKeys;
 
-        public SignatureInfo(@NonNull String certificates, @NonNull String signingKeys) {
+        public SignatureInfo(@NonNull CharSequence certificates, @NonNull CharSequence signingKeys) {
             this.certificates = certificates;
             this.signingKeys = signingKeys;
         }
 
         @NonNull
-        public String getCertificates() {
+        public CharSequence getCertificates() {
             return certificates;
         }
 
         @NonNull
-        public String getSigningKeys() {
+        public CharSequence getSigningKeys() {
             return signingKeys;
         }
     }
@@ -1017,71 +1031,516 @@ public class AppDetailsManager {
     @SuppressWarnings("deprecation")
     @NonNull
     public Optional<SignatureInfo> getSignatures() {
-        Signature[] apkContentsSigners;
+        Signature[] rawSigners;
+        boolean hasMultipleSigners = false;
+        boolean hasPastSigners = false;
+        SigningInfo signingInfo = null;
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (packageInfo.signingInfo == null) return Optional.empty();
-            apkContentsSigners = packageInfo.signingInfo.hasMultipleSigners()
-                    ? packageInfo.signingInfo.getApkContentsSigners()
-                    : packageInfo.signingInfo.getSigningCertificateHistory();
+            signingInfo = packageInfo.signingInfo;
+            if (signingInfo == null) return Optional.empty();
+            hasMultipleSigners = signingInfo.hasMultipleSigners();
+            hasPastSigners = signingInfo.hasPastSigningCertificates();
+
+            if (hasMultipleSigners) {
+                rawSigners = signingInfo.getApkContentsSigners();
+            } else {
+                rawSigners = signingInfo.getSigningCertificateHistory();
+                if (rawSigners == null || rawSigners.length == 0) {
+                    rawSigners = signingInfo.getApkContentsSigners();
+                }
+            }
         } else {
-            apkContentsSigners = packageInfo.signatures;
+            rawSigners = packageInfo.signatures;
         }
 
-        if (apkContentsSigners == null || apkContentsSigners.length == 0) {
+        if (rawSigners == null || rawSigners.length == 0) {
             return Optional.empty();
         }
 
-        StringBuilder signingKeys = new StringBuilder();
-        StringBuilder certificates = new StringBuilder();
-
-        try {
-            MessageDigest md5 = MessageDigest.getInstance("MD5");
-            MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
-            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-
-            for (Signature signer : apkContentsSigners) {
-                if (signer == null) continue;
-
-                final byte[] rawCert = signer.toByteArray();
-                md5.reset();
-                sha1.reset();
-                sha256.reset();
-
-                byte[] md5Digest = md5.digest(rawCert);
-                byte[] sha1Digest = sha1.digest(rawCert);
-                byte[] sha256Digest = sha256.digest(rawCert);
-
-                signingKeys.append("Hash : ").append(Base64.encodeToString(sha1Digest, Base64.NO_WRAP)).append('\n')
-                        .append("MD5 : ").append(hashToHex(md5Digest)).append('\n')
-                        .append("SHA1 : ").append(hashToHex(sha1Digest)).append('\n')
-                        .append("SHA256 : ").append(hashToHex(sha256Digest)).append("\n\n");
-
-                try (InputStream certStream = new ByteArrayInputStream(rawCert)) {
-                    X509Certificate x509Cert = (X509Certificate) certFactory.generateCertificate(certStream);
-                    certificates.append("Certificate serial number : ").append(x509Cert.getSerialNumber()).append('\n')
-                            .append("Signature Algorithm : ").append(x509Cert.getSigAlgName()).append('\n');
-
-                    String issuerName = x509Cert.getIssuerX500Principal() != null
-                            ? x509Cert.getIssuerX500Principal().getName()
-                            : "";
-                    certificates.append(transformIssuerDNString(issuerName)).append('\n');
-                }
+        // Filter out any null entries first so counts and numbering stay accurate
+        List<Signature> signers = new ArrayList<>(rawSigners.length);
+        for (Signature signer : rawSigners) {
+            if (signer != null) {
+                signers.add(signer);
             }
-        } catch (NoSuchAlgorithmException | CertificateException | IOException e) {
-            Log.e(TAG, "Error parsing signatures for " + packageInfo.packageName, e);
+        }
+        if (signers.isEmpty()) {
+            return Optional.empty();
         }
 
-        String keysResult = signingKeys.toString().trim();
-        String certsResult = certificates.toString().trim();
-        if (keysResult.isEmpty() && certsResult.isEmpty()) {
+        int totalSigners = signers.size();
+        SpannableStringBuilder signingKeys = new SpannableStringBuilder();
+        SpannableStringBuilder certificates = new SpannableStringBuilder();
+
+        // Summary headers
+        appendLabeledLine(certificates, "Certificates", String.valueOf(totalSigners));
+        String schemeLabel = getSigningSchemeLabel(signingInfo);
+        if (schemeLabel != null) {
+            appendLabeledLine(certificates, "APK Signature Scheme", schemeLabel);
+        }
+        if (hasMultipleSigners) {
+            appendLabeledLine(certificates, "Signing Mode", "Multiple Signers");
+        } else if (hasPastSigners && totalSigners > 1) {
+            appendLabeledLine(certificates, "Signing Mode", "Rotated Key Lineage");
+        }
+        certificates.append('\n');
+
+        if (totalSigners > 1) {
+            appendLabeledLine(signingKeys, "Total Certificates", String.valueOf(totalSigners));
+            signingKeys.append('\n');
+        }
+
+        MessageDigest md5;
+        MessageDigest sha1;
+        MessageDigest sha256;
+        MessageDigest sha512;
+        CertificateFactory certFactory;
+        try {
+            md5 = MessageDigest.getInstance("MD5");
+            sha1 = MessageDigest.getInstance("SHA-1");
+            sha256 = MessageDigest.getInstance("SHA-256");
+            sha512 = MessageDigest.getInstance("SHA-512");
+            certFactory = CertificateFactory.getInstance("X.509");
+        } catch (NoSuchAlgorithmException | CertificateException e) {
+            Log.e(TAG, "Failed to initialize crypto primitives", e);
+            return Optional.empty();
+        }
+
+        DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+        Date now = new Date();
+
+        for (int i = 0; i < totalSigners; i++) {
+            Signature signer = signers.get(i);
+            String signerHeader = buildSignerHeader(i, totalSigners, hasMultipleSigners, hasPastSigners);
+            final byte[] rawCert = signer.toByteArray();
+
+            // 1. Signing Keys / Fingerprints
+            md5.reset();
+            sha1.reset();
+            sha256.reset();
+            sha512.reset();
+
+            byte[] md5Digest = md5.digest(rawCert);
+            byte[] sha1Digest = sha1.digest(rawCert);
+            byte[] sha256Digest = sha256.digest(rawCert);
+            byte[] sha512Digest = sha512.digest(rawCert);
+
+            if (signerHeader != null) {
+                appendBoldLine(signingKeys, signerHeader);
+            }
+            appendLabeledLine(signingKeys, "Key Hash (SHA-1 Base64)", Base64.encodeToString(sha1Digest, Base64.NO_WRAP));
+            appendLabeledLine(signingKeys, "SHA-256 (Base64)", Base64.encodeToString(sha256Digest, Base64.NO_WRAP));
+            appendLabeledLine(signingKeys, "MD5", hashToHex(md5Digest));
+            appendLabeledLine(signingKeys, "SHA-1", hashToHex(sha1Digest));
+            appendLabeledLine(signingKeys, "SHA-256", hashToHex(sha256Digest));
+            appendLabeledLine(signingKeys, "SHA-512", hashToHex(sha512Digest));
+            signingKeys.append('\n');
+
+            // 2. X.509 Certificate Metadata
+            if (signerHeader != null) {
+                appendBoldLine(certificates, signerHeader);
+            }
+            try (InputStream certStream = new ByteArrayInputStream(rawCert)) {
+                X509Certificate cert = (X509Certificate) certFactory.generateCertificate(certStream);
+
+                Date notBefore = cert.getNotBefore();
+                Date notAfter = cert.getNotAfter();
+                String subjectDn = cert.getSubjectX500Principal() != null ? cert.getSubjectX500Principal().getName() : "";
+                String issuerDn = cert.getIssuerX500Principal() != null ? cert.getIssuerX500Principal().getName() : "";
+                boolean selfSigned = isSelfSigned(cert);
+                boolean isDebugCert = isDebugCertificate(subjectDn, issuerDn);
+
+                appendLabeledLine(certificates, "Type", cert.getType() + " v" + cert.getVersion());
+                appendLabeledLine(certificates, "Serial Number", formatSerialNumber(cert.getSerialNumber()));
+                appendLabeledLine(certificates, "Validity Status", formatValidityStatus(cert, now));
+                appendLabeledLine(certificates, "Valid From", notBefore != null ? dateFormat.format(notBefore) : "Unknown");
+                appendLabeledLine(certificates, "Valid Until", notAfter != null ? dateFormat.format(notAfter) : "Unknown");
+                appendLabeledLine(certificates, "Signature Algorithm", formatSignatureAlgorithm(cert));
+
+                PublicKey publicKey = cert.getPublicKey();
+                if (publicKey != null) {
+                    appendLabeledLine(certificates, "Public Key", formatPublicKeyInfo(publicKey));
+                    byte[] encodedKey = publicKey.getEncoded();
+                    if (encodedKey != null && encodedKey.length > 0) {
+                        sha256.reset();
+                        appendLabeledLine(certificates, "Public Key SHA-256", hashToHex(sha256.digest(encodedKey)));
+                    }
+                }
+
+                appendLabeledLine(certificates, "Self-Signed", selfSigned ? "Yes" : "No");
+                if (isDebugCert) {
+                    appendLabeledLine(certificates, "Certificate Warning", "Signed with Android Debug Key");
+                }
+
+                String keyUsage = formatKeyUsage(cert.getKeyUsage());
+                if (!keyUsage.isEmpty()) {
+                    appendLabeledLine(certificates, "Key Usage", keyUsage);
+                }
+
+                int basicConstraints = cert.getBasicConstraints();
+                if (basicConstraints >= 0) {
+                    appendLabeledLine(
+                            certificates,
+                            "Basic Constraints",
+                            "CA (Max Path Length: " + (basicConstraints == Integer.MAX_VALUE ? "Unlimited" : basicConstraints) + ")"
+                    );
+                }
+
+                if (!subjectDn.trim().isEmpty()) {
+                    certificates.append('\n');
+                    appendBoldLine(certificates, "Subject");
+                    appendFormattedDN(certificates, subjectDn);
+                }
+
+                if (subjectDn.equals(issuerDn)) {
+                    appendLabeledLine(certificates, "Issuer", "Same as Subject");
+                } else if (!issuerDn.trim().isEmpty()) {
+                    certificates.append('\n');
+                    appendBoldLine(certificates, "Issuer");
+                    appendFormattedDN(certificates, issuerDn);
+                }
+                certificates.append('\n');
+            } catch (CertificateException | IOException e) {
+                Log.e(TAG, "Error parsing certificate #" + (i + 1) + " for " + packageInfo.packageName, e);
+                certificates.append("Unable to parse X.509 certificate details\n\n");
+            }
+        }
+
+        CharSequence keysResult = trimSpannable(signingKeys);
+        CharSequence certsResult = trimSpannable(certificates);
+        if (keysResult.length() == 0 && certsResult.length() == 0) {
             return Optional.empty();
         }
 
         return Optional.of(new SignatureInfo(
-                certsResult.isEmpty() ? "NOT FOUND" : certsResult,
-                keysResult.isEmpty() ? "NOT FOUND" : keysResult
+                certsResult.length() == 0 ? "NOT FOUND" : certsResult,
+                keysResult.length() == 0 ? "NOT FOUND" : keysResult
         ));
+    }
+
+    @Nullable
+    private static String buildSignerHeader(int index,
+                                            int total,
+                                            boolean hasMultipleSigners,
+                                            boolean hasPastSigners) {
+        if (total <= 1) return null;
+        StringBuilder header = new StringBuilder().append(index + 1).append('.');
+        if (!hasMultipleSigners && hasPastSigners) {
+            // getSigningCertificateHistory() is ordered oldest -> current
+            header.append(index == total - 1 ? " (Current Signer)" : " (Past / Rotated)");
+        }
+        return header.toString();
+    }
+
+    private static void appendLabeledLine(@NonNull SpannableStringBuilder sb,
+                                          @NonNull String label,
+                                          @NonNull String value) {
+        int start = sb.length();
+        sb.append(label).append(" : ");
+        sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.append(value).append('\n');
+    }
+
+    private static void appendBoldLine(@NonNull SpannableStringBuilder sb, @NonNull String text) {
+        int start = sb.length();
+        sb.append(text);
+        sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.append('\n');
+    }
+
+    @NonNull
+    private static CharSequence trimSpannable(@NonNull SpannableStringBuilder sb) {
+        int start = 0;
+        int end = sb.length();
+        while (start < end && Character.isWhitespace(sb.charAt(start))) {
+            start++;
+        }
+        while (end > start && Character.isWhitespace(sb.charAt(end - 1))) {
+            end--;
+        }
+        return sb.subSequence(start, end);
+    }
+
+    private void appendFormattedDN(@NonNull SpannableStringBuilder sb, @Nullable String dnString) {
+        if (dnString == null || dnString.trim().isEmpty()) {
+            return;
+        }
+
+        List<String> pairs = splitDnComponents(dnString);
+        for (String pair : pairs) {
+            int eqIdx = pair.indexOf('=');
+            if (eqIdx > 0 && eqIdx < pair.length() - 1) {
+                String attribute = pair.substring(0, eqIdx).trim().toUpperCase(Locale.ROOT);
+                String value = unescapeDnValue(pair.substring(eqIdx + 1).trim());
+                appendLabeledLine(sb, expandSignatureAbbreviation(attribute), value);
+            }
+        }
+    }
+
+    @Nullable
+    private String getSigningSchemeLabel(@Nullable SigningInfo signingInfo) {
+        String base = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && signingInfo != null) {
+            switch (signingInfo.getSchemeVersion()) {
+                case 1:
+                    base = "v1 (JAR Signature)";
+                    break;
+                case 2:
+                    base = "v2 (APK Signature Scheme)";
+                    break;
+                case 3:
+                    base = "v3 (APK Signature Scheme)";
+                    break;
+                case 4:
+                    base = "v4 (Incremental Signature)";
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (isQuantumSafeSigned(resolveInspectableApkPath(null))) {
+            return base != null ? base + " + v3.2 (Quantum-Safe)" : "v3.2 (Quantum-Safe)";
+        }
+        return base;
+    }
+
+    @NonNull
+    private static String formatSerialNumber(@Nullable BigInteger serialNumber) {
+        if (serialNumber == null) return "Unknown";
+        String hex = serialNumber.toString(16).toUpperCase(Locale.ROOT);
+        if ((hex.length() & 1) != 0) {
+            hex = "0" + hex;
+        }
+        StringBuilder colonHex = new StringBuilder(hex.length() + hex.length() / 2);
+        for (int i = 0; i < hex.length(); i += 2) {
+            if (i > 0) colonHex.append(':');
+            colonHex.append(hex, i, i + 2);
+        }
+        return colonHex + " (" + serialNumber + ")";
+    }
+
+    @NonNull
+    private static String formatValidityStatus(@NonNull X509Certificate cert, @NonNull Date now) {
+        try {
+            cert.checkValidity(now);
+            Date notAfter = cert.getNotAfter();
+            if (notAfter != null) {
+                return "Valid (" + formatRelativeDuration(notAfter.getTime() - now.getTime()) + " remaining)";
+            }
+            return "Valid";
+        } catch (CertificateExpiredException e) {
+            Date notAfter = cert.getNotAfter();
+            if (notAfter != null) {
+                return "Expired (" + formatRelativeDuration(now.getTime() - notAfter.getTime()) + " ago)";
+            }
+            return "Expired";
+        } catch (CertificateNotYetValidException e) {
+            Date notBefore = cert.getNotBefore();
+            if (notBefore != null) {
+                return "Not Yet Valid (starts in " + formatRelativeDuration(notBefore.getTime() - now.getTime()) + ")";
+            }
+            return "Not Yet Valid";
+        }
+    }
+
+    @NonNull
+    private static String formatRelativeDuration(long millis) {
+        long absMillis = Math.abs(millis);
+        long days = TimeUnit.MILLISECONDS.toDays(absMillis);
+        if (days >= 365) {
+            long years = days / 365;
+            long months = (days % 365) / 30;
+            return months > 0 ? years + "y " + months + "m" : years + "y";
+        }
+        if (days >= 30) {
+            long months = days / 30;
+            long remDays = days % 30;
+            return remDays > 0 ? months + "m " + remDays + "d" : months + "m";
+        }
+        if (days > 0) {
+            return days + "d";
+        }
+        long hours = TimeUnit.MILLISECONDS.toHours(absMillis);
+        return hours > 0 ? hours + "h" : "< 1h";
+    }
+
+    @NonNull
+    private static String formatSignatureAlgorithm(@NonNull X509Certificate cert) {
+        String name = cert.getSigAlgName();
+        String oid = cert.getSigAlgOID();
+        if (name == null || name.isEmpty()) {
+            return oid != null ? oid : "Unknown";
+        }
+        return (oid != null && !oid.isEmpty() && !oid.equals(name))
+                ? name + " (" + oid + ")"
+                : name;
+    }
+
+    @NonNull
+    private static String formatPublicKeyInfo(@NonNull PublicKey publicKey) {
+        String algorithm = publicKey.getAlgorithm();
+        int bitLength = -1;
+
+        if (publicKey instanceof RSAPublicKey) {
+            bitLength = ((RSAPublicKey) publicKey).getModulus().bitLength();
+        } else if (publicKey instanceof ECPublicKey) {
+            ECPublicKey ecKey = (ECPublicKey) publicKey;
+            if (ecKey.getParams() != null && ecKey.getParams().getCurve() != null) {
+                bitLength = ecKey.getParams().getCurve().getField().getFieldSize();
+            }
+        } else if (publicKey instanceof DSAPublicKey) {
+            DSAPublicKey dsaKey = (DSAPublicKey) publicKey;
+            if (dsaKey.getParams() != null && dsaKey.getParams().getP() != null) {
+                bitLength = dsaKey.getParams().getP().bitLength();
+            }
+        }
+
+        return bitLength > 0 ? algorithm + " (" + bitLength + "-bit)" : algorithm;
+    }
+
+    private static boolean isSelfSigned(@NonNull X509Certificate cert) {
+        if (cert.getSubjectX500Principal() == null
+                || !cert.getSubjectX500Principal().equals(cert.getIssuerX500Principal())) {
+            return false;
+        }
+        try {
+            cert.verify(cert.getPublicKey());
+            return true;
+        } catch (Exception e) {
+            // Fallback when provider lacks algorithm (e.g., newer PQC cert on older OS)
+            return true;
+        }
+    }
+
+    private static boolean isDebugCertificate(@NonNull String subjectDn, @NonNull String issuerDn) {
+        String combined = (subjectDn + " " + issuerDn).toLowerCase(Locale.ROOT);
+        return combined.contains("cn=android debug");
+    }
+
+    @NonNull
+    private static String formatKeyUsage(@Nullable boolean[] keyUsage) {
+        if (keyUsage == null) return "";
+        String[] labels = {
+                "Digital Signature", "Non-Repudiation", "Key Encipherment",
+                "Data Encipherment", "Key Agreement", "Key Cert Sign",
+                "CRL Sign", "Encipher Only", "Decipher Only"
+        };
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(keyUsage.length, labels.length); i++) {
+            if (keyUsage[i]) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(labels[i]);
+            }
+        }
+        return sb.toString();
+    }
+
+    @NonNull
+    private String transformDNString(@Nullable String dnString) {
+        if (dnString == null || dnString.trim().isEmpty()) {
+            return "";
+        }
+
+        List<String> pairs = splitDnComponents(dnString);
+        StringBuilder transformed = new StringBuilder();
+
+        for (String pair : pairs) {
+            int eqIdx = pair.indexOf('=');
+            if (eqIdx > 0 && eqIdx < pair.length() - 1) {
+                String attribute = pair.substring(0, eqIdx).trim().toUpperCase(Locale.ROOT);
+                String value = unescapeDnValue(pair.substring(eqIdx + 1).trim());
+                transformed.append(expandSignatureAbbreviation(attribute))
+                        .append(" : ")
+                        .append(value)
+                        .append('\n');
+            }
+        }
+        return transformed.toString();
+    }
+
+    @NonNull
+    private static List<String> splitDnComponents(@NonNull String dn) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean escaped = false;
+        boolean inQuotes = false;
+
+        for (int i = 0; i < dn.length(); i++) {
+            char c = dn.charAt(i);
+            if (escaped) {
+                current.append(c);
+                escaped = false;
+            } else if (c == '\\') {
+                current.append(c);
+                escaped = true;
+            } else if (c == '"') {
+                inQuotes = !inQuotes;
+                current.append(c);
+            } else if (c == ',' && !inQuotes) {
+                parts.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        if (current.length() > 0) {
+            parts.add(current.toString());
+        }
+        return parts;
+    }
+
+    @NonNull
+    private static String unescapeDnValue(@NonNull String raw) {
+        String val = raw;
+        if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
+            val = val.substring(1, val.length() - 1);
+        }
+        return val.replaceAll("\\\\(.)", "$1");
+    }
+
+    @NonNull
+    private String expandSignatureAbbreviation(@NonNull String abbreviation) {
+        switch (abbreviation) {
+            case "E":
+            case "EMAILADDRESS":
+            case "1.2.840.113549.1.9.1":
+                return "Email Address";
+            case "CN":
+                return "Common Name";
+            case "OU":
+                return "Organizational Unit";
+            case "O":
+                return "Organization";
+            case "L":
+                return "Locality";
+            case "S":
+            case "ST":
+                return "State";
+            case "C":
+                return "Country";
+            case "STREET":
+                return "Street";
+            case "DC":
+            case "0.9.2342.19200300.100.1.25":
+                return "Domain Component";
+            case "UID":
+            case "0.9.2342.19200300.100.1.1":
+                return "User ID";
+            case "SERIALNUMBER":
+                return "Subject Serial Number";
+            case "T":
+            case "TITLE":
+                return "Title";
+            case "GN":
+            case "GIVENNAME":
+                return "Given Name";
+            case "SN":
+            case "SURNAME":
+                return "Surname";
+            default:
+                return abbreviation;
+        }
     }
 
     @Nullable
@@ -1134,51 +1593,6 @@ public class AppDetailsManager {
             sb.append(HEX_CHARS[v >>> 4]).append(HEX_CHARS[v & 0x0F]);
         }
         return sb.toString();
-    }
-
-    @NonNull
-    private String transformIssuerDNString(@Nullable String issuerDNString) {
-        if (issuerDNString == null || issuerDNString.trim().isEmpty()) {
-            return "";
-        }
-        String[] pairs = issuerDNString.split("(?<!\\\\),");
-        StringBuilder transformed = new StringBuilder();
-
-        for (String pair : pairs) {
-            String[] keyValue = pair.split("=", 2);
-            if (keyValue.length == 2) {
-                String attribute = keyValue[0].trim().toUpperCase(Locale.ROOT);
-                String value = keyValue[1].trim().replace("\\", "");
-                transformed.append(expandSignatureAbbreviation(attribute))
-                        .append(" : ")
-                        .append(value)
-                        .append('\n');
-            }
-        }
-        return transformed.toString();
-    }
-
-    @NonNull
-    private String expandSignatureAbbreviation(@NonNull String abbreviation) {
-        switch (abbreviation) {
-            case "EMAILADDRESS":
-            case "1.2.840.113549.1.9.1":
-                return "Email Address";
-            case "CN":
-                return "Common Name";
-            case "OU":
-                return "Organizational Unit";
-            case "O":
-                return "Organization";
-            case "L":
-                return "Locality";
-            case "ST":
-                return "State";
-            case "C":
-                return "Country";
-            default:
-                return abbreviation;
-        }
     }
 
     @Nullable

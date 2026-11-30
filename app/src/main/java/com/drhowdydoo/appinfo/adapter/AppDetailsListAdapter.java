@@ -162,7 +162,7 @@ public class AppDetailsListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
         }
 
         holder.progressBar.setVisibility(View.GONE);
-        if (appDetail.getValue().getText().equalsIgnoreCase("not found")) {
+        if (appDetail.getValue().getPlainText().equalsIgnoreCase("not found")) {
             holder.fontBtnContainer.setVisibility(View.GONE);
             holder.btnExtractFont.setVisibility(View.GONE);
             holder.fontExtractionIndicator.setVisibility(View.GONE);

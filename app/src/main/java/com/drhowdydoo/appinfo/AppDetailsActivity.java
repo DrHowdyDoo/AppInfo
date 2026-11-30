@@ -573,7 +573,7 @@ public class AppDetailsActivity extends AppCompatActivity {
                 appDetailsManager.getSourceDirPath(apkAbsolutePath))); // 10
         appDetails.add(new AppDetailItem(R.drawable.outline_folder_shared_24, "Native library path",
                 appDetailsManager.getNativeLibraryPath())); // 11
-        appDetails.add(new AppDetailItem(R.drawable.outline_vpn_key_24, "Signature", LOADING_PLACEHOLDER)); // 12
+        appDetails.add(new AppDetailItem(R.drawable.ic_digital_certificate, "Certificates", LOADING_PLACEHOLDER)); // 12
         appDetails.add(new AppDetailItem(R.drawable.round_fingerprint_24, "Certificate fingerprints", LOADING_PLACEHOLDER)); // 13
         adapter.notifyDataSetChanged();
 
@@ -648,10 +648,10 @@ public class AppDetailsActivity extends AppCompatActivity {
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(
                                 signatureOpt -> {
-                                    String certs = signatureOpt
+                                    CharSequence certs = signatureOpt
                                             .map(AppDetailsManager.SignatureInfo::getCertificates)
                                             .orElse("NOT FOUND");
-                                    String keys = signatureOpt
+                                    CharSequence keys = signatureOpt
                                             .map(AppDetailsManager.SignatureInfo::getSigningKeys)
                                             .orElse("NOT FOUND");
                                     getAppDetail(IDX_SIGNATURES).setValue(new StringCount(certs));

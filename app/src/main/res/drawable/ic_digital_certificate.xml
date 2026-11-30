@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?colorControlNormal">
+
+    <!-- Certificate document outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,20 H6 A2,2 0 0,1 4,18 V5 A2,2 0 0,1 6,3 H18 A2,2 0 0,1 20,5 V9"
+        android:strokeWidth="1.8"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Certificate text / fingerprint lines -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,7.5 H16 M8,11.5 H12 M8,15.5 H11"
+        android:strokeWidth="1.8"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round" />
+
+    <!-- Embossed seal -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M17,12 A3,3 0 1,1 17,18 A3,3 0 1,1 17,12 Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#000000" />
+
+    <!-- Seal ribbon tails -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M15,17.24 V22 L17,20.6 L19,22 V17.24"
+        android:strokeWidth="1.8"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
