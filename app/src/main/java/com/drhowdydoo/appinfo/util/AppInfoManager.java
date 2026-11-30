@@ -5,9 +5,11 @@ import android.app.usage.StorageStatsManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Process;
@@ -21,8 +23,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -36,6 +40,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 public class AppInfoManager {
 
     private static final String TAG = "AppInfoManager";
+    private static final String ACTION_APP_FUNCTION_SERVICE = "android.app.appfunctions.AppFunctionService";
     private static final int MAX_CONCURRENCY = Math.max(2, Math.min(Runtime.getRuntime().availableProcessors(), 6));
 
     private final Context appContext;
@@ -45,6 +50,16 @@ public class AppInfoManager {
 
     private final SerialDisposable loadAppsDisposable = new SerialDisposable();
     private final SerialDisposable usageStatsDisposable = new SerialDisposable();
+
+    private static final class PackageSnapshot {
+        final List<PackageInfo> packages;
+        final Set<String> aiAgentReadyPackages;
+
+        PackageSnapshot(List<PackageInfo> packages, Set<String> aiAgentReadyPackages) {
+            this.packages = packages;
+            this.aiAgentReadyPackages = aiAgentReadyPackages;
+        }
+    }
 
     public AppInfoManager(Context context) {
         this.appContext = context.getApplicationContext();
@@ -57,16 +72,21 @@ public class AppInfoManager {
         final boolean hasUsageStatsPermission = PermissionManager.hasUsageStatsPermission(appContext);
         final long now = System.currentTimeMillis();
 
-        Disposable disposable = Single.fromCallable(this::fetchInstalledPackages)
+        Disposable disposable = Single.fromCallable(this::fetchPackageSnapshot)
                 .subscribeOn(Schedulers.io())
-                .flatMapObservable(Observable::fromIterable)
-                .flatMap(
-                        packageInfo -> Maybe.fromCallable(() -> buildAppInfo(packageInfo, hasUsageStatsPermission, now))
-                                .subscribeOn(Schedulers.io())
-                                .onErrorComplete()
-                                .toObservable(),
-                        MAX_CONCURRENCY
-                )
+                .flatMapObservable(snapshot -> Observable.fromIterable(snapshot.packages)
+                        .flatMap(
+                                packageInfo -> Maybe.fromCallable(() -> buildAppInfo(
+                                                packageInfo,
+                                                hasUsageStatsPermission,
+                                                now,
+                                                snapshot.aiAgentReadyPackages
+                                        ))
+                                        .subscribeOn(Schedulers.io())
+                                        .onErrorComplete()
+                                        .toObservable(),
+                                MAX_CONCURRENCY
+                        ))
                 .toList()
                 .map(appInfoList -> {
                     int sortState = appFragment.sortedState;
@@ -87,6 +107,12 @@ public class AppInfoManager {
         loadAppsDisposable.set(disposable);
     }
 
+    private PackageSnapshot fetchPackageSnapshot() {
+        List<PackageInfo> packages = fetchInstalledPackages();
+        Set<String> aiAgentReadyPackages = fetchAiAgentReadyPackages();
+        return new PackageSnapshot(packages, aiAgentReadyPackages);
+    }
+
     @SuppressWarnings("deprecation")
     private List<PackageInfo> fetchInstalledPackages() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -100,7 +126,35 @@ public class AppInfoManager {
         }
     }
 
-    private AppInfo buildAppInfo(PackageInfo packageInfo, boolean hasUsageStatsPermission, long now) {
+    @SuppressWarnings("deprecation")
+    private Set<String> fetchAiAgentReadyPackages() {
+        Set<String> packages = new HashSet<>();
+        Intent intent = new Intent(ACTION_APP_FUNCTION_SERVICE);
+        try {
+            List<ResolveInfo> services;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                services = packageManager.queryIntentServices(
+                        intent,
+                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS)
+                );
+            } else {
+                services = packageManager.queryIntentServices(intent, PackageManager.MATCH_DISABLED_COMPONENTS);
+            }
+            for (ResolveInfo resolveInfo : services) {
+                if (resolveInfo.serviceInfo != null && resolveInfo.serviceInfo.packageName != null) {
+                    packages.add(resolveInfo.serviceInfo.packageName);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query AppFunctionService providers", e);
+        }
+        return packages;
+    }
+
+    private AppInfo buildAppInfo(PackageInfo packageInfo,
+                                 boolean hasUsageStatsPermission,
+                                 long now,
+                                 Set<String> aiAgentReadyPackages) {
         ApplicationInfo applicationInfo = packageInfo.applicationInfo;
         if (applicationInfo == null) {
             return null;
@@ -132,6 +186,7 @@ public class AppInfoManager {
                 & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
         String[] splitSourceDirs = applicationInfo.splitSourceDirs;
         boolean isSplit = splitSourceDirs != null && splitSourceDirs.length > 0;
+        boolean isAiAgentReady = aiAgentReadyPackages.contains(applicationInfo.packageName);
 
         AppInfo appInfo = new AppInfo(
                 appName,
@@ -146,6 +201,7 @@ public class AppInfoManager {
                 installSource
         );
         appInfo.setArchived(isArchived);
+        appInfo.setAiAgentReady(isAiAgentReady);
         appInfo.setSize(resolveAppSize(applicationInfo, splitSourceDirs, hasUsageStatsPermission, isArchived));
 
         return appInfo;

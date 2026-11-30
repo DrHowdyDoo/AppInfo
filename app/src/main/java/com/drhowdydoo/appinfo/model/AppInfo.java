@@ -24,6 +24,7 @@ public class AppInfo {
     private String installSource;
 
     private boolean isArchived;
+    private boolean isAiAgentReady;
 
     public AppInfo(String appName,
                    Drawable appIcon,
@@ -43,6 +44,14 @@ public class AppInfo {
         this.packageName = packageName;
         this.installTmStamp = installTmStamp;
         this.installSource = installSource;
+    }
+
+    public boolean isAiAgentReady() {
+        return isAiAgentReady;
+    }
+
+    public void setAiAgentReady(boolean aiAgentReady) {
+        isAiAgentReady = aiAgentReady;
     }
 
     public boolean isArchived() {

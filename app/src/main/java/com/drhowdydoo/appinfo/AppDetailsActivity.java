@@ -54,6 +54,7 @@ import com.drhowdydoo.appinfo.model.BundleInfo;
 import com.drhowdydoo.appinfo.model.LRUCache;
 import com.drhowdydoo.appinfo.model.StringCount;
 import com.drhowdydoo.appinfo.util.AppDetailsManager;
+import com.drhowdydoo.appinfo.util.AppIconShape;
 import com.drhowdydoo.appinfo.util.Constants;
 import com.drhowdydoo.appinfo.util.Utilities;
 import com.google.android.material.appbar.CollapsingToolbarLayout;
@@ -583,7 +584,10 @@ public class AppDetailsActivity extends AppCompatActivity {
                         .subscribeOn(Schedulers.io())
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(
-                                iconOpt -> iconOpt.ifPresent(binding.imgIcon::setImageDrawable),
+                                iconOpt -> iconOpt.ifPresent(drawable -> {
+                                    AppIconShape.apply(binding.imgIcon, drawable);
+                                    binding.imgIcon.setImageDrawable(drawable);
+                                }),
                                 error -> Log.e(TAG, "Failed to load app icon", error)
                         )
         );
@@ -675,6 +679,7 @@ public class AppDetailsActivity extends AppCompatActivity {
                         .subscribe(
                                 iconOpt -> iconOpt.ifPresent(drawable -> {
                                     currentAppIcon = drawable;
+                                    AppIconShape.apply(binding.imgIcon, drawable);
                                     binding.imgIcon.setImageDrawable(drawable);
                                 }),
                                 error -> Log.e(TAG, "Failed to load app icon", error)

@@ -45,6 +45,7 @@ public class Constants {
     public static final String showSplitApks = "SHOW_SPLIT_APKS";
 
     public static final List<String> apkBundleExtensions = Arrays.asList(".apks", ".apkm", ".xapk", ".apkmx", ".aspk");
+    public static final int FILTER_AI_AGENT_READY = 16;
     public static int packageManagerFlags = PackageManager.GET_PERMISSIONS |
             PackageManager.GET_RECEIVERS |
             PackageManager.GET_PROVIDERS |

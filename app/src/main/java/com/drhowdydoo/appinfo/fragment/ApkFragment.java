@@ -348,6 +348,43 @@ public class ApkFragment extends Fragment implements View.OnClickListener, Adapt
         return new ArrayList<>(source);
     }
 
+    public static final class ApkFilterCounts {
+        public final int all;
+        public final int installed;
+        public final int notInstalled;
+
+        public ApkFilterCounts(int all, int installed, int notInstalled) {
+            this.all = all;
+            this.installed = installed;
+            this.notInstalled = notInstalled;
+        }
+    }
+
+    public int getFilterState() {
+        return apkListViewModel != null ? apkListViewModel.getFilterState() : Constants.NO_FILTER;
+    }
+
+    public ApkFilterCounts getFilterCounts() {
+        if (apkListViewModel == null) {
+            return new ApkFilterCounts(0, 0, 0);
+        }
+        List<ApkInfo> allApks = apkListViewModel.getApkInfoList();
+        int total = 0;
+        int installed = 0;
+        int notInstalled = 0;
+
+        for (ApkInfo apkInfo : allApks) {
+            if (apkInfo == null) continue;
+            total++;
+            if (apkInfo.isInstalled()) {
+                installed++;
+            } else {
+                notInstalled++;
+            }
+        }
+        return new ApkFilterCounts(total, installed, notInstalled);
+    }
+
     @Override
     public void onClick(View v) {
         if (v.getId() == R.id.btnStorageAccess) {

@@ -199,6 +199,58 @@ public class AppFragment extends Fragment {
         }
     }
 
+    public static final class FilterCounts {
+        public final int all;
+        public final int system;
+        public final int nonSystem;
+        public final int aiAgentReady;
+        public final int archived;
+        public final int sideloaded;
+
+        public FilterCounts(int all, int system, int nonSystem, int aiAgentReady, int archived, int sideloaded) {
+            this.all = all;
+            this.system = system;
+            this.nonSystem = nonSystem;
+            this.aiAgentReady = aiAgentReady;
+            this.archived = archived;
+            this.sideloaded = sideloaded;
+        }
+    }
+
+    public int getFilterState() {
+        return filterState;
+    }
+
+    public FilterCounts getFilterCounts() {
+        if (appListViewModel == null) {
+            return new FilterCounts(0, 0, 0, 0, 0, 0);
+        }
+        List<AppInfo> allApps = appListViewModel.getAppInfoList();
+        int system = 0;
+        int nonSystem = 0;
+        int aiAgentReady = 0;
+        int archived = 0;
+        int sideloaded = 0;
+
+        for (AppInfo appInfo : allApps) {
+            if (appInfo.isSystemApp()) {
+                system++;
+            } else {
+                nonSystem++;
+                if (!PLAY_STORE_PACKAGE.equalsIgnoreCase(appInfo.getInstallSource())) {
+                    sideloaded++;
+                }
+            }
+            if (appInfo.isAiAgentReady()) {
+                aiAgentReady++;
+            }
+            if (appInfo.isArchived()) {
+                archived++;
+            }
+        }
+        return new FilterCounts(allApps.size(), system, nonSystem, aiAgentReady, archived, sideloaded);
+    }
+
     private List<AppInfo> getFilteredList(int filter) {
         List<AppInfo> allApps = appListViewModel.getAppInfoList();
         if (filter == Constants.NO_FILTER) {
@@ -222,6 +274,9 @@ public class AppFragment extends Fragment {
                     break;
                 case Constants.FILTER_ARCHIVED_APPS:
                     if (appInfo.isArchived()) result.add(appInfo);
+                    break;
+                case Constants.FILTER_AI_AGENT_READY:
+                    if (appInfo.isAiAgentReady()) result.add(appInfo);
                     break;
                 default:
                     result.add(appInfo);
@@ -298,6 +353,9 @@ public class AppFragment extends Fragment {
                 break;
             case Constants.FILTER_ARCHIVED_APPS:
                 label = "Archived";
+                break;
+            case Constants.FILTER_AI_AGENT_READY:
+                label = "AI Agent Ready";
                 break;
             default:
                 return "Filter";
